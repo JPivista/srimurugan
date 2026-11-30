@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { DbConnect } from "@/components/DbConnect";
 import { EntryForm } from "@/components/EntryForm";
 import { loadOrFail } from "@/lib/db";
@@ -26,6 +27,7 @@ export default async function EntryPage({
     return <DbConnect failure={result.failure ?? { message: "The books could not be opened." }} />;
   }
   const [names, book, existing, dues] = result.data;
+  if (existing?.kind === "investment") redirect(`/app/investment?id=${existing.id}`);
 
   return (
       <div>

@@ -8,6 +8,7 @@ const links = [
   { href: "/app/entry", label: "Entry" },
   { href: "/app/ledger", label: "Ledger" },
   { href: "/app/records", label: "Records" },
+  { href: "/app/investment", label: "Investment" },
   { href: "/app/customers", label: "People" },
   { href: "/app/settings", label: "Bank" },
 ];
@@ -48,14 +49,14 @@ export function MobileNav() {
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       aria-label="Main"
     >
-      <ul className="grid grid-cols-6">
+      <ul className="grid grid-cols-7">
         {links.map((link) => {
           const on = active(pathname, link.href);
           return (
             <li key={link.href}>
               <Link
                 href={link.href}
-                className={`flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold ${
+                className={`flex min-h-14 flex-col items-center justify-center gap-0.5 px-0.5 text-center text-[10px] font-semibold leading-tight ${
                   on ? "text-maroon" : "text-ink/55"
                 }`}
                 aria-current={on ? "page" : undefined}

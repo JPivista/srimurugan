@@ -1,5 +1,5 @@
-export type Kind = "give" | "receive" | "expense";
-export type PaymentMode = "cash" | "bank" | "upi";
+export type Kind = "give" | "receive" | "expense" | "investment";
+export type PaymentMode = "cash" | "bank" | "upi" | "opening";
 
 export type Entry = {
   id: number;
@@ -30,6 +30,9 @@ export type Dashboard = {
   cashGiven: number;
   cashReceived: number;
   cashInHand: number;
+  invested: number;
+  investedBank: number;
+  investedCash: number;
   withCustomers: number;
   todayGiven: number;
   todayReceived: number;

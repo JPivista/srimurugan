@@ -5,12 +5,14 @@ const kindLabel = {
   give: "Given",
   receive: "Received",
   expense: "Expense",
+  investment: "Investment",
 } as const;
 
 const kindClass = {
   give: "bg-maroon/25 text-maroon",
   receive: "bg-emerald-600 text-white",
   expense: "bg-red-800 text-white",
+  investment: "bg-sky-800 text-white",
 } as const;
 
 export function RecordsTable({ entries }: { entries: Entry[] }) {
