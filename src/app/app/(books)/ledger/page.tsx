@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { DbConnect } from "@/components/DbConnect";
 import { EntryList } from "@/components/EntryList";
 import { loadOrFail } from "@/lib/db";
@@ -19,7 +20,12 @@ export default async function LedgerPage({
   const [entries, pendingIds] = result.data;
   return (
       <div>
-        <h1 className="font-display text-3xl">Ledger</h1>
+        <div className="flex items-baseline justify-between gap-3">
+          <h1 className="font-display text-3xl">Ledger</h1>
+          <Link href="/app/records" className="text-sm font-semibold text-maroon">
+            Records
+          </Link>
+        </div>
         <form className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2" action="/app/ledger">
           <select
             name="kind"

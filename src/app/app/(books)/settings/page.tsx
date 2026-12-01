@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { DbConnect } from "@/components/DbConnect";
 import { SettingsForm } from "@/components/SettingsForm";
 import { loadOrFail } from "@/lib/db";
@@ -15,7 +16,12 @@ export default async function SettingsPage() {
   const book = result.data;
   return (
       <div>
-        <h1 className="font-display text-3xl">Bank</h1>
+        <div className="flex items-baseline justify-between gap-3">
+          <h1 className="font-display text-3xl">Bank</h1>
+          <Link href="/app/investment" className="text-sm font-semibold text-maroon">
+            Investment
+          </Link>
+        </div>
         <p className="mt-2 text-sm leading-6 text-ink/70">
           Enter the money already in the bank, and the cash already in hand, before this ledger starts.
           A give or receive marked Cash changes cash in hand. Bank and UPI change the bank.
