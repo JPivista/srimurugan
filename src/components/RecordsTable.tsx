@@ -6,6 +6,7 @@ const kindLabel = {
   receive: "Received",
   expense: "Expense",
   investment: "Investment",
+  income: "Chit",
 } as const;
 
 const kindClass = {
@@ -13,6 +14,7 @@ const kindClass = {
   receive: "bg-emerald-600 text-white",
   expense: "bg-red-800 text-white",
   investment: "bg-sky-800 text-white",
+  income: "bg-teal-700 text-white",
 } as const;
 
 export function RecordsTable({ entries }: { entries: Entry[] }) {

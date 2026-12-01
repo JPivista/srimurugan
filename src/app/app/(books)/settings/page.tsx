@@ -20,6 +20,7 @@ export default async function SettingsPage() {
           Enter the money already in the bank, and the cash already in hand, before this ledger starts.
           A give or receive marked Cash changes cash in hand. Bank and UPI change the bank.
           Expenses reduce the bank. Commission stays in profit. Investment is capital, not profit.
+          Chit amounts increase the bank and are not profit. Pending chit waits.
         </p>
         <p className="mt-4 rounded-2xl bg-white px-4 py-3 text-sm">
           Bank {formatINR(book.bankBalance)} from opening {formatINR(book.openingBalance)}. Cash in hand{" "}

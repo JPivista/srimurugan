@@ -28,6 +28,7 @@ export default async function EntryPage({
   }
   const [names, book, existing, dues] = result.data;
   if (existing?.kind === "investment") redirect(`/app/investment?id=${existing.id}`);
+  if (existing?.kind === "income") redirect(`/app/income?id=${existing.id}`);
 
   return (
       <div>

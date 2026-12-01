@@ -8,6 +8,7 @@ const kindLabel = {
   receive: "Received",
   expense: "Expense",
   investment: "Investment",
+  income: "Chit",
 } as const;
 
 const kindClass = {
@@ -15,6 +16,7 @@ const kindClass = {
   receive: "bg-emerald-600 text-white",
   expense: "bg-red-800 text-white",
   investment: "bg-sky-800 text-white",
+  income: "bg-teal-700 text-white",
 } as const;
 
 const modeLabel = {
@@ -22,6 +24,7 @@ const modeLabel = {
   bank: "Bank",
   upi: "UPI",
   opening: "Already in opening",
+  pending: "Pending",
 } as const;
 
 export function EntryList({
@@ -52,9 +55,11 @@ export function EntryList({
           entry.mobile || "",
           entry.paymentMode === "opening"
             ? "Already in opening"
-            : entry.paymentMode
-              ? `${entry.kind === "give" ? "Given through" : entry.kind === "investment" ? "Invested through" : "Received through"} ${modeLabel[entry.paymentMode]}`
-              : "",
+            : entry.paymentMode === "pending"
+              ? "Pending"
+              : entry.paymentMode
+                ? `${entry.kind === "give" ? "Given through" : entry.kind === "investment" ? "Invested through" : entry.kind === "income" ? "Chit through" : "Received through"} ${modeLabel[entry.paymentMode]}`
+                : "",
         ]
           .filter(Boolean)
           .join(" · ");
@@ -70,7 +75,7 @@ export function EntryList({
                 {meta ? <p className="mt-1 text-xs text-ink/55">{meta}</p> : null}
               </div>
               <span className="flex shrink-0 items-center gap-1">
-                {entry.kind === "give" && pending.has(entry.id) ? (
+                {entry.paymentMode === "pending" || (entry.kind === "give" && pending.has(entry.id)) ? (
                   <span className="rounded-full bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900">
                     Pending
                   </span>
@@ -99,7 +104,13 @@ export function EntryList({
             {entry.notes ? <p className="mt-2 text-sm text-ink/70">{entry.notes}</p> : null}
             <div className="mt-3 flex items-center gap-4">
               <Link
-                href={entry.kind === "investment" ? `/app/investment?id=${entry.id}` : `/app/entry?id=${entry.id}`}
+                href={
+                  entry.kind === "investment"
+                    ? `/app/investment?id=${entry.id}`
+                    : entry.kind === "income"
+                      ? `/app/income?id=${entry.id}`
+                      : `/app/entry?id=${entry.id}`
+                }
                 className="rounded-lg bg-gold px-3 py-1.5 text-sm font-semibold text-ink"
               >
                 Edit

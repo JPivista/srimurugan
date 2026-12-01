@@ -51,7 +51,14 @@ export async function saveTransaction(
     const draft = draftFromForm(formData);
     await saveEntry(draft);
     refresh();
-    next = draft.kind === "investment" ? "/app/investment" : draft.id ? "/app/ledger" : "/app";
+    next =
+      draft.kind === "investment"
+        ? "/app/investment"
+        : draft.kind === "income"
+          ? "/app/income"
+          : draft.id
+            ? "/app/ledger"
+            : "/app";
   } catch (error) {
     unstable_rethrow(error);
     if (error instanceof Error && !("code" in error)) {
