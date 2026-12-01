@@ -47,6 +47,10 @@ export default async function HomePage() {
               <dt className="text-brass/90">Expenses</dt>
               <dd className="text-brass">{formatINR(book.expenses)}</dd>
             </div>
+            <div>
+              <dt className="text-white/60">Invested</dt>
+              <dd>{formatINR(book.investedBank)}</dd>
+            </div>
           </dl>
         </section>
 
@@ -57,7 +61,7 @@ export default async function HomePage() {
           <p className="mt-2 font-display text-[1.85rem] leading-none sm:text-5xl">
             {formatINR(book.cashInHand)}
           </p>
-          <dl className="mt-4 grid grid-cols-3 gap-2 text-xs text-ink/80 sm:text-sm">
+          <dl className="mt-4 grid grid-cols-2 gap-2 text-xs text-ink/80 sm:grid-cols-4 sm:text-sm">
             <div>
               <dt className="text-ink/45">Opening</dt>
               <dd>{formatINR(book.openingCash)}</dd>
@@ -69,6 +73,10 @@ export default async function HomePage() {
             <div>
               <dt className="text-ink/45">Received</dt>
               <dd>{formatINR(book.cashReceived)}</dd>
+            </div>
+            <div>
+              <dt className="text-ink/45">Invested</dt>
+              <dd>{formatINR(book.investedCash)}</dd>
             </div>
           </dl>
         </section>

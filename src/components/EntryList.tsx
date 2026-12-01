@@ -7,18 +7,21 @@ const kindLabel = {
   give: "Given",
   receive: "Received",
   expense: "Expense",
+  investment: "Investment",
 } as const;
 
 const kindClass = {
   give: "bg-maroon/25 text-maroon",
   receive: "bg-emerald-600 text-white",
   expense: "bg-red-800 text-white",
+  investment: "bg-sky-800 text-white",
 } as const;
 
 const modeLabel = {
   cash: "Cash",
   bank: "Bank",
   upi: "UPI",
+  opening: "Already in opening",
 } as const;
 
 export function EntryList({
@@ -47,9 +50,11 @@ export function EntryList({
         const meta = [
           entry.accountNumber ? `A/c ${entry.accountNumber}` : "",
           entry.mobile || "",
-          entry.paymentMode
-            ? `${entry.kind === "give" ? "Given through" : "Received through"} ${modeLabel[entry.paymentMode]}`
-            : "",
+          entry.paymentMode === "opening"
+            ? "Already in opening"
+            : entry.paymentMode
+              ? `${entry.kind === "give" ? "Given through" : entry.kind === "investment" ? "Invested through" : "Received through"} ${modeLabel[entry.paymentMode]}`
+              : "",
         ]
           .filter(Boolean)
           .join(" · ");
@@ -94,7 +99,7 @@ export function EntryList({
             {entry.notes ? <p className="mt-2 text-sm text-ink/70">{entry.notes}</p> : null}
             <div className="mt-3 flex items-center gap-4">
               <Link
-                href={`/app/entry?id=${entry.id}`}
+                href={entry.kind === "investment" ? `/app/investment?id=${entry.id}` : `/app/entry?id=${entry.id}`}
                 className="rounded-lg bg-gold px-3 py-1.5 text-sm font-semibold text-ink"
               >
                 Edit

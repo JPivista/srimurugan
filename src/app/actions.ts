@@ -46,12 +46,12 @@ export async function saveTransaction(
   formData: FormData,
 ): Promise<ActionState> {
   await verifySession();
-  let id: number | undefined;
+  let next = "/app";
   try {
     const draft = draftFromForm(formData);
-    id = draft.id;
     await saveEntry(draft);
     refresh();
+    next = draft.kind === "investment" ? "/app/investment" : draft.id ? "/app/ledger" : "/app";
   } catch (error) {
     unstable_rethrow(error);
     if (error instanceof Error && !("code" in error)) {
@@ -59,7 +59,7 @@ export async function saveTransaction(
     }
     return { error: dbFailure(error).message };
   }
-  redirect(id ? "/app/ledger" : "/app");
+  redirect(next);
 }
 
 export async function removeTransaction(formData: FormData) {

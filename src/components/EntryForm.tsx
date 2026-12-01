@@ -36,6 +36,11 @@ const kinds: { id: Kind; label: string; hint: string }[] = [
     label: "Expense",
     hint: "Reason and amount. The amount leaves the bank.",
   },
+  {
+    id: "investment",
+    label: "Investment",
+    hint: "Capital brought in. It is not profit. Bank or cash increases, unless this money is already in the opening.",
+  },
 ];
 
 const field =
@@ -56,15 +61,17 @@ export function EntryForm({
   dues,
   bankBalance,
   cashInHand,
+  fixedKind,
 }: {
   initial: EntryInput;
   names: string[];
   dues: CustomerDue[];
   bankBalance: number;
   cashInHand: number;
+  fixedKind?: Kind;
 }) {
   const [state, action, pending] = useActionState(saveTransaction, {});
-  const [kind, setKind] = useState<Kind>(initial.kind);
+  const [kind, setKind] = useState<Kind>(fixedKind ?? initial.kind);
   const [customerName, setCustomerName] = useState(initial.customerName);
   const [amount, setAmount] = useState(initial.amount);
   const [txnDate, setTxnDate] = useState(initial.txnDate);
@@ -80,6 +87,13 @@ export function EntryForm({
     const rupees = parseMoney(amount);
     if (rupees == null) return "";
     if (kind === "expense") return `Bank reduces by ${formatINR(rupees)}.`;
+    if (kind === "investment") {
+      if (paymentMode === "opening") {
+        return "Added to investment. Bank and cash stay the same, because this money is already in the opening.";
+      }
+      const purse = paymentMode === "cash" ? "Cash" : "Bank";
+      return `${purse} increases by ${formatINR(rupees)}. Added to investment, not profit.`;
+    }
     const purse = paymentMode === "cash" ? "Cash" : "Bank";
     const bankLine =
       kind === "give"
@@ -209,6 +223,9 @@ export function EntryForm({
       {initial.id ? <input type="hidden" name="id" value={initial.id} /> : null}
       <input type="hidden" name="kind" value={kind} />
 
+      {fixedKind ? (
+        <p className="text-sm leading-6 text-ink/65">{selected.hint}</p>
+      ) : (
       <div>
         <p className="text-sm font-medium" id="kind-label">
           Type
@@ -219,7 +236,7 @@ export function EntryForm({
           aria-labelledby="kind-label"
           className="mt-2 grid grid-cols-3 gap-2"
         >
-          {kinds.map((item) => {
+          {kinds.filter((item) => item.id !== "investment").map((item) => {
             const on = kind === item.id;
             return (
               <button
@@ -229,6 +246,9 @@ export function EntryForm({
                 aria-checked={on}
                 onClick={() => {
                   setKind(item.id);
+                  if (item.id !== "investment") {
+                    setPaymentMode((mode) => (mode === "opening" ? "bank" : mode));
+                  }
                   if (item.id === "receive") {
                     receiveAmountTouched.current = false;
                     applyReceipt(customerName, amount, false, txnDate, true);
@@ -247,6 +267,7 @@ export function EntryForm({
         </div>
         <p className="mt-2 text-sm leading-6 text-ink/65">{selected.hint}</p>
       </div>
+      )}
 
       {kind === "expense" ? (
         <label className="block text-sm font-medium" htmlFor="reason">
@@ -266,7 +287,7 @@ export function EntryForm({
           <CustomerPicker
             id="customerName"
             name="customerName"
-            label="Customer name"
+            label={kind === "investment" ? "Investor name" : "Customer name"}
             required
             names={names}
             defaultValue={initial.customerName}
@@ -371,19 +392,27 @@ export function EntryForm({
         <>
           {kind === "receive" ? commissionField : null}
           <label className="block text-sm font-medium" htmlFor="paymentMode">
-            {kind === "give" ? "Given through" : "Received through"}
+            {kind === "give" ? "Given through" : kind === "investment" ? "Invested through" : "Received through"}
             <select
               id="paymentMode"
               name="paymentMode"
               value={paymentMode}
-              onChange={(event) =>
-                setPaymentMode(event.target.value === "cash" || event.target.value === "upi" ? event.target.value : "bank")
-              }
+              onChange={(event) => {
+                const value = event.target.value;
+                setPaymentMode(
+                  value === "cash" || value === "upi" || (kind === "investment" && value === "opening")
+                    ? value
+                    : "bank",
+                );
+              }}
               className={field}
             >
               <option value="bank">Bank</option>
               <option value="cash">Cash</option>
               <option value="upi">UPI</option>
+              {kind === "investment" ? (
+                <option value="opening">Already in opening</option>
+              ) : null}
             </select>
           </label>
           <label className="block text-sm font-medium" htmlFor="notes">

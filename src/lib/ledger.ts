@@ -42,6 +42,9 @@ type Totals = {
   received: number;
   cashGiven: number;
   cashReceived: number;
+  invested: number;
+  investedBank: number;
+  investedCash: number;
   expenses: number;
   profit: number;
 };
@@ -232,7 +235,7 @@ type ListFilters = {
 };
 
 function isKind(value: string | undefined): value is Kind {
-  return value === "give" || value === "receive" || value === "expense";
+  return value === "give" || value === "receive" || value === "expense" || value === "investment";
 }
 
 function isDate(value: string | undefined) {
@@ -242,6 +245,7 @@ function isDate(value: string | undefined) {
 export async function listEntries(filters: ListFilters = {}) {
   const filter: Filter<EntryDoc> = {};
   if (isKind(filters.kind)) filter.kind = filters.kind;
+  else filter.kind = { $ne: "investment" };
   if (filters.q?.trim()) {
     const pattern = filters.q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const like = new RegExp(pattern, "i");
@@ -295,6 +299,30 @@ async function sumTotals(match: Filter<EntryDoc> = {}): Promise<Totals> {
               $cond: [{ $and: [{ $eq: ["$kind", "receive"] }, cashMode] }, "$amount", 0],
             },
           },
+          invested: { $sum: { $cond: [{ $eq: ["$kind", "investment"] }, "$amount", 0] } },
+          investedBank: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$kind", "investment"] },
+                    { $in: ["$paymentMode", ["bank", "upi"]] },
+                  ],
+                },
+                "$amount",
+                0,
+              ],
+            },
+          },
+          investedCash: {
+            $sum: {
+              $cond: [
+                { $and: [{ $eq: ["$kind", "investment"] }, cashMode] },
+                "$amount",
+                0,
+              ],
+            },
+          },
           expenses: { $sum: { $cond: [{ $eq: ["$kind", "expense"] }, "$amount", 0] } },
           profit: {
             $sum: { $cond: [{ $eq: ["$kind", "receive"] }, "$commissionAmount", 0] },
@@ -308,6 +336,9 @@ async function sumTotals(match: Filter<EntryDoc> = {}): Promise<Totals> {
     received: Number(row?.received ?? 0),
     cashGiven: Number(row?.cashGiven ?? 0),
     cashReceived: Number(row?.cashReceived ?? 0),
+    invested: Number(row?.invested ?? 0),
+    investedBank: Number(row?.investedBank ?? 0),
+    investedCash: Number(row?.investedCash ?? 0),
     expenses: Number(row?.expenses ?? 0),
     profit: Number(row?.profit ?? 0),
   };
@@ -328,11 +359,19 @@ export async function getDashboard(): Promise<Dashboard> {
     received: totals.received,
     expenses: totals.expenses,
     profit: totals.profit,
-    bankBalance: openings.openingBalance - totals.given + totals.received - totals.expenses,
+    bankBalance:
+      openings.openingBalance -
+      totals.given +
+      totals.received +
+      totals.investedBank -
+      totals.expenses,
     openingCash: openings.openingCash,
     cashGiven: totals.cashGiven,
     cashReceived: totals.cashReceived,
-    cashInHand: openings.openingCash - totals.cashGiven + totals.cashReceived,
+    cashInHand: openings.openingCash - totals.cashGiven + totals.cashReceived + totals.investedCash,
+    invested: totals.invested,
+    investedBank: totals.investedBank,
+    investedCash: totals.investedCash,
     withCustomers:
       totals.given +
       totals.cashGiven -
@@ -407,7 +446,7 @@ export type Draft = {
 
 export function draftFromForm(formData: FormData): Draft {
   const kindRaw = String(formData.get("kind") || "");
-  if (!isKind(kindRaw)) throw new Error("Choose give, receive, or expense.");
+  if (!isKind(kindRaw)) throw new Error("Choose give, receive, expense, or investment.");
   const txnDate = String(formData.get("txnDate") || "");
   if (!isDate(txnDate)) throw new Error("Choose a valid date.");
   const amount = parseMoney(String(formData.get("amount") || ""));
@@ -444,6 +483,32 @@ export function draftFromForm(formData: FormData): Draft {
   }
 
   const customerName = cleanText(String(formData.get("customerName") || ""), 120);
+  if (kindRaw === "investment") {
+    if (customerName.length < 2) throw new Error("Investor name is required.");
+    const modeRaw = String(formData.get("paymentMode") || "bank");
+    const paymentMode: PaymentMode =
+      modeRaw === "bank" || modeRaw === "upi" || modeRaw === "cash" || modeRaw === "opening"
+        ? modeRaw
+        : "bank";
+    return {
+      id,
+      kind: "investment",
+      customerName,
+      accountNumber: "",
+      mobile: "",
+      amount,
+      commissionPerLakh: null,
+      commissionAmount: 0,
+      paymentMode,
+      reason: null,
+      notes: notesRaw || null,
+      txnDate,
+      returnDate: null,
+      returnAmount: null,
+      receivedFrom: null,
+    };
+  }
+
   if (customerName.length < 2) throw new Error("Customer name is required.");
   const rateRaw = String(formData.get("commissionPerLakh") || "").trim();
   const rate = rateRaw ? parseRate(rateRaw) : null;
@@ -510,6 +575,11 @@ function entryFields(draft: Draft): Omit<EntryDoc, "_id"> {
 }
 
 export async function saveEntry(draft: Draft) {
+  if (draft.kind === "investment") {
+    draft.commissionAmount = 0;
+    draft.commissionPerLakh = null;
+    draft.receivedFrom = null;
+  }
   if (draft.kind === "receive") {
     const dues = await customerDues(draft.id);
     const due = dues.find(
