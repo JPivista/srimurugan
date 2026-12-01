@@ -51,6 +51,10 @@ export default async function HomePage() {
               <dt className="text-white/60">Invested</dt>
               <dd>{formatINR(book.investedBank)}</dd>
             </div>
+            <div>
+              <dt className="text-white/60">Chit</dt>
+              <dd>{formatINR(book.incomeBank)}</dd>
+            </div>
           </dl>
         </section>
 
@@ -77,6 +81,10 @@ export default async function HomePage() {
             <div>
               <dt className="text-ink/45">Invested</dt>
               <dd>{formatINR(book.investedCash)}</dd>
+            </div>
+            <div>
+              <dt className="text-ink/45">Chit</dt>
+              <dd>{formatINR(book.incomeCash)}</dd>
             </div>
           </dl>
         </section>

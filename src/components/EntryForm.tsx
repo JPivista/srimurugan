@@ -41,6 +41,11 @@ const kinds: { id: Kind; label: string; hint: string }[] = [
     label: "Investment",
     hint: "Capital brought in. It is not profit. Bank or cash increases, unless this money is already in the opening.",
   },
+  {
+    id: "income",
+    label: "Chit",
+    hint: "Chit amount. Bank or cash increases. Pending does not change the bank. This is not profit.",
+  },
 ];
 
 const field =
@@ -87,12 +92,15 @@ export function EntryForm({
     const rupees = parseMoney(amount);
     if (rupees == null) return "";
     if (kind === "expense") return `Bank reduces by ${formatINR(rupees)}.`;
-    if (kind === "investment") {
-      if (paymentMode === "opening") {
-        return "Added to investment. Bank and cash stay the same, because this money is already in the opening.";
+    if (kind === "investment" || kind === "income") {
+      if (paymentMode === "opening" || paymentMode === "pending") {
+        return kind === "income"
+          ? "Marked pending. Bank and cash stay the same until this chit is received."
+          : "Added to investment. Bank and cash stay the same, because this money is already in the opening.";
       }
       const purse = paymentMode === "cash" ? "Cash" : "Bank";
-      return `${purse} increases by ${formatINR(rupees)}. Added to investment, not profit.`;
+      const book = kind === "income" ? "chit" : "investment";
+      return `${purse} increases by ${formatINR(rupees)}. Added to ${book}, not profit.`;
     }
     const purse = paymentMode === "cash" ? "Cash" : "Bank";
     const bankLine =
@@ -236,7 +244,7 @@ export function EntryForm({
           aria-labelledby="kind-label"
           className="mt-2 grid grid-cols-3 gap-2"
         >
-          {kinds.filter((item) => item.id !== "investment").map((item) => {
+          {kinds.filter((item) => item.id !== "investment" && item.id !== "income").map((item) => {
             const on = kind === item.id;
             return (
               <button
@@ -287,7 +295,7 @@ export function EntryForm({
           <CustomerPicker
             id="customerName"
             name="customerName"
-            label={kind === "investment" ? "Investor name" : "Customer name"}
+            label={kind === "investment" ? "Investor name" : kind === "income" ? "Received from" : "Customer name"}
             required
             names={names}
             defaultValue={initial.customerName}
@@ -392,7 +400,7 @@ export function EntryForm({
         <>
           {kind === "receive" ? commissionField : null}
           <label className="block text-sm font-medium" htmlFor="paymentMode">
-            {kind === "give" ? "Given through" : kind === "investment" ? "Invested through" : "Received through"}
+            {kind === "give" ? "Given through" : kind === "investment" ? "Invested through" : kind === "income" ? "Chit through" : "Received through"}
             <select
               id="paymentMode"
               name="paymentMode"
@@ -400,7 +408,10 @@ export function EntryForm({
               onChange={(event) => {
                 const value = event.target.value;
                 setPaymentMode(
-                  value === "cash" || value === "upi" || (kind === "investment" && value === "opening")
+                  value === "cash" ||
+                  value === "upi" ||
+                  (kind === "investment" && value === "opening") ||
+                  (kind === "income" && value === "pending")
                     ? value
                     : "bank",
                 );
@@ -413,6 +424,7 @@ export function EntryForm({
               {kind === "investment" ? (
                 <option value="opening">Already in opening</option>
               ) : null}
+              {kind === "income" ? <option value="pending">Pending</option> : null}
             </select>
           </label>
           <label className="block text-sm font-medium" htmlFor="notes">
