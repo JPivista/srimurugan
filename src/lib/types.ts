@@ -17,6 +17,8 @@ export type Entry = {
   returnDate: string | null;
   returnAmount: number | null;
   receivedFrom: string | null;
+  noProfit: boolean;
+  closed: boolean;
 };
 
 export type Dashboard = {
@@ -52,6 +54,7 @@ export type OpenLoan = {
   returnDate: string | null;
   perLakh: number | null;
   planned: number;
+  outstanding: number;
 };
 
 export type CustomerDue = {
@@ -86,6 +89,8 @@ export type EntryInput = {
   returnDate: string;
   returnAmount: string;
   receivedFrom: string;
+  noProfit: boolean;
+  closed: boolean;
 };
 
 export type ActionState = {

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { DbConnect } from "@/components/DbConnect";
 import { EntryList } from "@/components/EntryList";
 import { loadOrFail } from "@/lib/db";
-import { listEntries, pendingGiveIds } from "@/lib/ledger";
+import { giveStanding, listEntries, matchesGiveStatus } from "@/lib/ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,14 +10,17 @@ export const dynamic = "force-dynamic";
 export default async function LedgerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ kind?: string; q?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ kind?: string; status?: string; from?: string; to?: string }>;
 }) {
   const filters = await searchParams;
-  const result = await loadOrFail(() => Promise.all([listEntries(filters), pendingGiveIds()]));
+  const result = await loadOrFail(() => Promise.all([listEntries(filters), giveStanding()]));
   if (!result.data) {
     return <DbConnect failure={result.failure ?? { message: "The books could not be opened." }} />;
   }
-  const [entries, pendingIds] = result.data;
+  const [listed, standing] = result.data;
+  const pendingAmounts = standing.pendingAmounts;
+  const pendingIds = Object.keys(pendingAmounts).map(Number);
+  const entries = listed.filter((entry) => matchesGiveStatus(entry, filters.status, pendingAmounts));
   return (
       <div>
         <div className="flex items-baseline justify-between gap-3">
@@ -38,13 +41,17 @@ export default async function LedgerPage({
             <option value="receive">Receive</option>
             <option value="expense">Expense</option>
           </select>
-          <input
-            name="q"
-            defaultValue={filters.q || ""}
-            placeholder="Name or reason"
-            aria-label="Search"
-            className="rounded-xl border border-line bg-card px-3 py-3 text-base"
-          />
+          <select
+            name="status"
+            defaultValue={filters.status || ""}
+            aria-label="Given status"
+            className="rounded-xl border border-line bg-card px-3 py-3 text-sm"
+          >
+            <option value="">Given, pending, or received</option>
+            <option value="given">Given</option>
+            <option value="pending">Pending</option>
+            <option value="received">Received</option>
+          </select>
           <input
             name="from"
             type="date"
@@ -71,6 +78,8 @@ export default async function LedgerPage({
             entries={entries}
             empty="Nothing matches this filter."
             pendingIds={pendingIds}
+            pendingAmounts={pendingAmounts}
+            received={standing.received}
           />
         </div>
       </div>

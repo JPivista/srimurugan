@@ -4,6 +4,7 @@ import {
   commissionFor,
   commissionFromReturn,
   commissionOnReceipt,
+  dueAsOf,
   parseMoney,
   parseRate,
   rateForReceipt,
@@ -35,6 +36,8 @@ type EntryDoc = {
   returnDate: string | null;
   returnAmount: number | null;
   receivedFrom: string | null;
+  noProfit?: boolean;
+  closed?: boolean;
 };
 
 type Totals = {
@@ -73,6 +76,8 @@ function mapEntry(doc: EntryDoc): Entry {
     returnDate: doc.returnDate ? String(doc.returnDate).slice(0, 10) : null,
     returnAmount: doc.returnAmount == null ? null : Number(doc.returnAmount),
     receivedFrom: doc.receivedFrom,
+    noProfit: Boolean(doc.noProfit),
+    closed: Boolean(doc.closed),
   };
 }
 
@@ -154,7 +159,9 @@ export async function getEntry(id: number) {
   return row ? mapEntry(row) : null;
 }
 
-export async function customerDues(excludeId?: number): Promise<CustomerDue[]> {
+export type GiveReceipt = { amount: number; date: string };
+
+async function settleBooks(excludeId?: number) {
   const rows = await (await entries())
     .find({
       kind: { $in: ["give", "receive"] },
@@ -163,6 +170,13 @@ export async function customerDues(excludeId?: number): Promise<CustomerDue[]> {
     .sort({ txnDate: 1, _id: 1 })
     .toArray();
   const map = new Map<string, CustomerDue>();
+  const collected = new Map<number, GiveReceipt[]>();
+  const note = (giveId: number, amount: number, date: string) => {
+    if (amount <= 0) return;
+    const list = collected.get(giveId) ?? [];
+    list.push({ amount, date });
+    collected.set(giveId, list);
+  };
   for (const row of rows) {
     if (excludeId && row._id === excludeId) continue;
     const entry = mapEntry(row);
@@ -175,7 +189,7 @@ export async function customerDues(excludeId?: number): Promise<CustomerDue[]> {
       loans: [],
     };
     current.name = entry.customerName || current.name;
-    if (entry.kind === "give") {
+    if (entry.kind === "give" && !entry.closed) {
       const planned =
         entry.returnAmount != null && entry.returnAmount > 0
           ? entry.returnAmount
@@ -190,6 +204,7 @@ export async function customerDues(excludeId?: number): Promise<CustomerDue[]> {
         returnDate: entry.returnDate,
         perLakh: entry.commissionPerLakh,
         planned,
+        outstanding: planned,
       });
     }
     if (entry.kind === "receive") {
@@ -197,27 +212,90 @@ export async function customerDues(excludeId?: number): Promise<CustomerDue[]> {
         entry.amount,
         Math.max(0, entry.amount - entry.commissionAmount),
       );
-      let left = principalBack;
-      for (const loan of current.loans) {
-        if (left <= 0) break;
-        const take = Math.min(loan.principal, left);
-        loan.principal = roundMoney(loan.principal - take);
-        left = roundMoney(left - take);
+      const exact = current.loans.find(
+        (loan) => loan.outstanding > 0 && Math.abs(loan.outstanding - entry.amount) < 0.01,
+      );
+      if (exact) {
+        note(exact.id, entry.amount, entry.txnDate);
+        exact.outstanding = 0;
+        exact.principal = 0;
+      } else {
+        let left = principalBack;
+        let hold = entry.amount;
+        const touched = new Set<number>();
+        for (const loan of current.loans) {
+          if (left <= 0 && hold <= 0) break;
+          if (loan.principal <= 0) continue;
+          if (left > 0) {
+            const take = Math.min(loan.principal, left);
+            if (take > 0) touched.add(loan.id);
+            loan.principal = roundMoney(loan.principal - take);
+            left = roundMoney(left - take);
+          }
+          if (hold > 0) {
+            const takeHold = Math.min(loan.outstanding, hold);
+            if (takeHold > 0) note(loan.id, takeHold, entry.txnDate);
+            loan.outstanding = roundMoney(loan.outstanding - takeHold);
+            hold = roundMoney(hold - takeHold);
+          }
+        }
+        if (entry.noProfit) {
+          for (const loan of current.loans) {
+            if (touched.has(loan.id)) loan.outstanding = loan.principal;
+          }
+        }
       }
-      current.loans = current.loans.filter((loan) => loan.principal > 0);
-      current.principal = Math.max(0, current.principal - principalBack);
-      current.expected = Math.max(0, current.expected - entry.amount);
+      current.loans = current.loans.filter((loan) => loan.outstanding > 0);
+      current.principal = roundMoney(
+        current.loans.reduce((sum, loan) => sum + loan.principal, 0),
+      );
+      current.expected = roundMoney(
+        current.loans.reduce((sum, loan) => sum + loan.outstanding, 0),
+      );
     }
     map.set(key, current);
   }
-  return [...map.values()].filter((item) => item.principal > 0 || item.expected > 0);
+  const dues = [...map.values()].filter((item) => item.principal > 0 || item.expected > 0);
+  const asOf = todayISO();
+  const pendingAmounts: Record<number, number> = {};
+  for (const due of dues) {
+    for (const loan of due.loans) {
+      const pending = dueAsOf(loan, asOf);
+      if (pending > 0) pendingAmounts[loan.id] = pending;
+    }
+  }
+  const received: Record<number, GiveReceipt[]> = {};
+  for (const [id, list] of collected) received[id] = list;
+  return { dues, pendingAmounts, received };
+}
+
+export async function customerDues(excludeId?: number): Promise<CustomerDue[]> {
+  return (await settleBooks(excludeId)).dues;
+}
+
+export async function giveStanding() {
+  const { pendingAmounts, received } = await settleBooks();
+  return { pendingAmounts, received };
+}
+
+export async function pendingGiveAmounts() {
+  return (await giveStanding()).pendingAmounts;
 }
 
 export async function pendingGiveIds() {
-  const dues = await customerDues();
-  return dues.flatMap((due) =>
-    due.loans.filter((loan) => loan.principal > 0).map((loan) => loan.id),
-  );
+  return Object.keys(await pendingGiveAmounts()).map(Number);
+}
+
+export function matchesGiveStatus(
+  entry: Entry,
+  status: string | undefined,
+  pendingAmounts: Record<number, number>,
+) {
+  if (status !== "given" && status !== "pending" && status !== "received") return true;
+  if (entry.kind !== "give") return false;
+  if (status === "given") return true;
+  const pending = pendingAmounts[entry.id] != null;
+  return status === "pending" ? pending : !pending;
 }
 
 export async function customerNames() {
@@ -479,6 +557,8 @@ export type Draft = {
   returnDate: string | null;
   returnAmount: number | null;
   receivedFrom: string | null;
+  noProfit: boolean;
+  closed: boolean;
 };
 
 export function draftFromForm(formData: FormData): Draft {
@@ -516,6 +596,8 @@ export function draftFromForm(formData: FormData): Draft {
       returnDate: null,
       returnAmount: null,
       receivedFrom: null,
+      noProfit: false,
+      closed: false,
     };
   }
 
@@ -543,6 +625,8 @@ export function draftFromForm(formData: FormData): Draft {
       returnDate: null,
       returnAmount: null,
       receivedFrom: null,
+      noProfit: false,
+      closed: false,
     };
   }
 
@@ -575,6 +659,8 @@ export function draftFromForm(formData: FormData): Draft {
     returnDate: planned.returnDate,
     returnAmount: planned.returnAmount,
     receivedFrom: null,
+    noProfit: kindRaw === "receive" && formData.get("noProfit") === "1",
+    closed: kindRaw === "give" && formData.get("closed") === "1",
   };
 }
 
@@ -608,6 +694,8 @@ function entryFields(draft: Draft): Omit<EntryDoc, "_id"> {
     returnDate: draft.returnDate,
     returnAmount: draft.returnAmount,
     receivedFrom: draft.receivedFrom,
+    noProfit: draft.noProfit,
+    closed: draft.closed,
   };
 }
 
@@ -623,10 +711,13 @@ export async function saveEntry(draft: Draft) {
       (item) => item.name.toLowerCase() === draft.customerName.toLowerCase(),
     );
     const principal = due?.principal ?? 0;
-    draft.commissionAmount = commissionOnReceipt(draft.amount, principal);
-    draft.commissionPerLakh = rateForReceipt(draft.amount, principal);
+    draft.commissionAmount = draft.noProfit ? 0 : commissionOnReceipt(draft.amount, principal);
+    draft.commissionPerLakh = draft.noProfit ? null : rateForReceipt(draft.amount, principal);
     draft.receivedFrom = null;
+  } else {
+    draft.noProfit = false;
   }
+  if (draft.kind !== "give") draft.closed = false;
   const col = await entries();
   if (draft.id) {
     const result = await col.updateOne(
@@ -662,5 +753,7 @@ export function blankEntry(partial?: Partial<Entry>) {
     returnDate: partial?.returnDate ?? "",
     returnAmount: partial?.returnAmount != null ? String(partial.returnAmount) : "",
     receivedFrom: partial?.receivedFrom ?? "",
+    noProfit: Boolean(partial?.noProfit),
+    closed: Boolean(partial?.closed),
   };
 }

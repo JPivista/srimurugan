@@ -9,9 +9,8 @@ import {
   commissionFromReturn,
   commissionOnReceipt,
   daysCharged,
-  expectedReceipt,
+  dueAsOf,
   formatINR,
-  plannedReceipt,
   parseMoney,
   parseRate,
   rateForReceipt,
@@ -84,6 +83,8 @@ export function EntryForm({
   const [returnAmount, setReturnAmount] = useState(initial.returnAmount);
   const [rate, setRate] = useState(initial.commissionPerLakh || "300");
   const [paymentMode, setPaymentMode] = useState(initial.paymentMode);
+  const [noProfit, setNoProfit] = useState(initial.noProfit);
+  const [closed, setClosed] = useState(initial.closed);
   const returnTouched = useRef(Boolean(initial.returnAmount));
   const receiveAmountTouched = useRef(initial.kind === "receive" && Boolean(initial.amount));
   const selected = kinds.find((item) => item.id === kind) ?? kinds[0];
@@ -117,6 +118,7 @@ export function EntryForm({
       }
     }
     if (kind === "receive") {
+      if (noProfit) return `${bankLine} No profit. Any unpaid commission on this receipt is cleared.`;
       const due = dueFor(customerName);
       const commission = commissionOnReceipt(rupees, due?.principal ?? 0);
       return `${bankLine} Profit increases by ${formatINR(commission)}.`;
@@ -126,17 +128,17 @@ export function EntryForm({
     if (perLakh == null) return bankLine;
     const commission = commissionFor(rupees, perLakh);
     return `${bankLine} Commission ${formatINR(commission)} is saved for when this money comes back.`;
-  }, [amount, customerName, dues, kind, paymentMode, rate, returnAmount]);
+  }, [amount, customerName, dues, kind, noProfit, paymentMode, rate, returnAmount]);
 
   function dueFor(name: string) {
     const key = name.trim().toLowerCase();
     return dues.find((item) => item.name.toLowerCase() === key) ?? null;
   }
 
-  function expectedFor(name: string, receiveDate: string) {
+  function dueNow(name: string, asOf: string) {
     const due = dueFor(name);
-    if (!due || due.principal <= 0) return null;
-    return expectedReceipt(due.loans, receiveDate) ?? (due.expected > 0 ? due.expected : null);
+    if (!due) return 0;
+    return roundMoney(due.loans.reduce((sum, loan) => sum + dueAsOf(loan, asOf), 0));
   }
 
   function applyReceipt(
@@ -144,7 +146,6 @@ export function EntryForm({
     collectedRaw: string,
     manual: boolean,
     receiveDate = txnDate,
-    useGiven = false,
   ) {
     const due = dueFor(name);
     if (!due || due.principal <= 0) {
@@ -154,18 +155,9 @@ export function EntryForm({
       }
       return;
     }
-    const givenDate = due.loans
-      .filter((loan) => loan.principal > 0 && loan.returnDate)
-      .map((loan) => loan.returnDate as string)
-      .sort()
-      .at(-1);
-    const date = useGiven && givenDate ? givenDate : receiveDate;
-    if (useGiven && givenDate) setTxnDate(givenDate);
-    const expected = useGiven
-      ? (plannedReceipt(due.loans) ?? expectedFor(name, date))
-      : expectedFor(name, date);
-    const collected = manual ? parseMoney(collectedRaw) : expected;
-    if (!manual && expected != null) setAmount(String(expected));
+    const expected = dueNow(name, receiveDate);
+    const collected = manual ? parseMoney(collectedRaw) : expected > 0 ? expected : null;
+    if (!manual && expected > 0) setAmount(String(expected));
     if (collected == null) return;
     setRate(String(rateForReceipt(collected, due.principal)));
   }
@@ -259,7 +251,7 @@ export function EntryForm({
                   }
                   if (item.id === "receive") {
                     receiveAmountTouched.current = false;
-                    applyReceipt(customerName, amount, false, txnDate, true);
+                    applyReceipt(customerName, amount, false, txnDate);
                   }
                 }}
                 className={`min-h-12 rounded-xl border px-1 text-xs font-semibold sm:text-sm ${
@@ -303,7 +295,7 @@ export function EntryForm({
               setCustomerName(value);
               if (kind !== "receive") return;
               receiveAmountTouched.current = false;
-              applyReceipt(value, amount, false, txnDate, true);
+              applyReceipt(value, amount, false, txnDate);
             }}
           />
         </>
@@ -331,9 +323,9 @@ export function EntryForm({
           className={field}
         />
       </label>
-      {kind === "receive" && expectedFor(customerName, txnDate) != null ? (
+      {kind === "receive" && dueFor(customerName) ? (
         <p className="-mt-3 text-xs leading-5 text-ink/55">
-          Expected {formatINR(expectedFor(customerName, txnDate) ?? 0)} for this date. You can change the amount. Commission follows what you collect.
+          Pending {formatINR(dueNow(customerName, txnDate))} as of this date. You can change the amount.
         </p>
       ) : null}
 
@@ -393,12 +385,46 @@ export function EntryForm({
               {chargedDays} day{chargedDays === 1 ? "" : "s"} at this commission. You can change the return amount.
             </p>
           ) : null}
+          <label className="flex items-start gap-3 rounded-xl border border-line bg-white px-3 py-3 text-sm font-medium">
+            <input
+              type="checkbox"
+              name="closed"
+              value="1"
+              checked={closed}
+              onChange={(event) => setClosed(event.target.checked)}
+              className="mt-1 h-4 w-4"
+            />
+            <span>
+              Closed
+              <span className="mt-1 block font-normal leading-5 text-ink/60">
+                This give is finished. It will not show as pending.
+              </span>
+            </span>
+          </label>
         </>
       ) : null}
 
       {kind !== "expense" ? (
         <>
           {kind === "receive" ? commissionField : null}
+          {kind === "receive" ? (
+            <label className="flex items-start gap-3 rounded-xl border border-line bg-white px-3 py-3 text-sm font-medium">
+              <input
+                type="checkbox"
+                name="noProfit"
+                value="1"
+                checked={noProfit}
+                onChange={(event) => setNoProfit(event.target.checked)}
+                className="mt-1 h-4 w-4"
+              />
+              <span>
+                No profit
+                <span className="mt-1 block font-normal leading-5 text-ink/60">
+                  Commission is not collected. This receipt is not added to profit, and the unpaid commission is cleared.
+                </span>
+              </span>
+            </label>
+          ) : null}
           <label className="block text-sm font-medium" htmlFor="paymentMode">
             {kind === "give" ? "Given through" : kind === "investment" ? "Invested through" : kind === "income" ? "Chit through" : "Received through"}
             <select
@@ -454,18 +480,31 @@ export function EntryForm({
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="w-full rounded-xl bg-gold px-4 py-3.5 text-base font-semibold text-ink disabled:opacity-60"
-      >
-        {pending ? "Saving…" : initial.id ? "Update record" : "Save record"}
-      </button>
-      {initial.id ? (
-        <Link href="/app/ledger" className="block text-center text-sm text-ink/60">
-          Cancel edit
-        </Link>
-      ) : null}
+      <div className="grid grid-cols-2 gap-2 scroll-mb-28">
+        {initial.id ? (
+          <Link
+            href={
+              initial.kind === "investment"
+                ? "/app/investment"
+                : initial.kind === "income"
+                  ? "/app/income"
+                  : "/app/ledger"
+            }
+            className="rounded-xl border border-line bg-white px-4 py-3.5 text-center text-base font-semibold text-ink"
+          >
+            Cancel
+          </Link>
+        ) : null}
+        <button
+          type="submit"
+          disabled={pending}
+          className={`rounded-xl bg-gold px-4 py-3.5 text-base font-semibold text-ink disabled:opacity-60 ${
+            initial.id ? "" : "col-span-2"
+          }`}
+        >
+          {pending ? "Saving…" : initial.id ? "Update record" : "Save record"}
+        </button>
+      </div>
     </form>
   );
 }

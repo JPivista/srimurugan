@@ -58,6 +58,31 @@ export function commissionFromReturn(given: number, returned: number) {
   return roundMoney(returned - given);
 }
 
+/** Agreed return until the return date. After that, unpaid commission keeps adding through asOf. */
+export function dueAsOf(
+  loan: {
+    principal: number;
+    original: number;
+    giveDate: string;
+    returnDate: string | null;
+    perLakh: number | null;
+    planned: number;
+    outstanding: number;
+  },
+  asOf: string,
+) {
+  const partial =
+    loan.principal + 0.001 < loan.original || loan.outstanding + 0.001 < loan.planned;
+  if (partial || loan.principal <= 0 || loan.perLakh == null || !loan.returnDate) {
+    return loan.outstanding;
+  }
+  const plannedDays = daysCharged(loan.giveDate, loan.returnDate);
+  const tillDays = daysCharged(loan.giveDate, asOf);
+  if (plannedDays == null || tillDays == null || tillDays <= plannedDays) return loan.outstanding;
+  const extra = commissionFor(loan.principal, loan.perLakh) * (tillDays - plannedDays);
+  return roundMoney(loan.outstanding + extra);
+}
+
 export function plannedReceipt(
   loans: { principal: number; original: number; planned: number }[],
 ) {
