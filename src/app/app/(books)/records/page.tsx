@@ -1,7 +1,7 @@
 import { DbConnect } from "@/components/DbConnect";
 import { RecordsTable } from "@/components/RecordsTable";
 import { loadOrFail } from "@/lib/db";
-import { listEntries } from "@/lib/ledger";
+import { listEntries, matchesGiveStatus, pendingGiveAmounts } from "@/lib/ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,14 +9,15 @@ export const dynamic = "force-dynamic";
 export default async function RecordsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ kind?: string; q?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ kind?: string; status?: string; from?: string; to?: string }>;
 }) {
   const filters = await searchParams;
-  const result = await loadOrFail(() => listEntries(filters));
+  const result = await loadOrFail(() => Promise.all([listEntries(filters), pendingGiveAmounts()]));
   if (!result.data) {
     return <DbConnect failure={result.failure ?? { message: "The books could not be opened." }} />;
   }
-  const entries = result.data;
+  const [listed, pendingAmounts] = result.data;
+  const entries = listed.filter((entry) => matchesGiveStatus(entry, filters.status, pendingAmounts));
   return (
     <div>
       <h1 className="font-display text-3xl">Records</h1>
@@ -33,13 +34,17 @@ export default async function RecordsPage({
           <option value="receive">Receive</option>
           <option value="expense">Expense</option>
         </select>
-        <input
-          name="q"
-          defaultValue={filters.q || ""}
-          placeholder="Name or reason"
-          aria-label="Search"
-          className="rounded-xl border border-line bg-card px-3 py-3 text-base"
-        />
+        <select
+          name="status"
+          defaultValue={filters.status || ""}
+          aria-label="Given status"
+          className="rounded-xl border border-line bg-card px-3 py-3 text-sm"
+        >
+          <option value="">Given, pending, or received</option>
+          <option value="given">Given</option>
+          <option value="pending">Pending</option>
+          <option value="received">Received</option>
+        </select>
         <input
           name="from"
           type="date"
@@ -67,7 +72,7 @@ export default async function RecordsPage({
             Nothing matches this filter.
           </p>
         ) : (
-          <RecordsTable entries={entries} />
+          <RecordsTable entries={entries} pendingAmounts={pendingAmounts} />
         )}
       </div>
     </div>

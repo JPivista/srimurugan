@@ -3,17 +3,19 @@ import { DbConnect } from "@/components/DbConnect";
 import { EntryList } from "@/components/EntryList";
 import { loadOrFail } from "@/lib/db";
 import { formatINR } from "@/lib/format";
-import { getDashboard, pendingGiveIds } from "@/lib/ledger";
+import { getDashboard, giveStanding } from "@/lib/ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const result = await loadOrFail(() => Promise.all([getDashboard(), pendingGiveIds()]));
+  const result = await loadOrFail(() => Promise.all([getDashboard(), giveStanding()]));
   if (!result.data) {
     return <DbConnect failure={result.failure ?? { message: "The books could not be opened." }} />;
   }
-  const [book, pendingIds] = result.data;
+  const [book, standing] = result.data;
+  const pendingAmounts = standing.pendingAmounts;
+  const pendingIds = Object.keys(pendingAmounts).map(Number);
   const fresh = book.given === 0 && book.received === 0 && book.expenses === 0;
 
   return (
@@ -150,7 +152,13 @@ export default async function HomePage() {
               <Link href="/app/records">Records</Link>
             </span>
           </div>
-          <EntryList entries={book.recent} empty="No records yet." pendingIds={pendingIds} />
+          <EntryList
+            entries={book.recent}
+            empty="No records yet."
+            pendingIds={pendingIds}
+            pendingAmounts={pendingAmounts}
+            received={standing.received}
+          />
         </section>
       </div>
   );

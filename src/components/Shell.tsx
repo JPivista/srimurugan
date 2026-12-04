@@ -32,7 +32,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-3xl px-3 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-4 md:pb-12">
+      <main className="mx-auto w-full max-w-3xl px-3 py-4 pb-[calc(9rem+env(safe-area-inset-bottom))] sm:px-4 md:pb-12">
         {children}
       </main>
       <MobileNav />

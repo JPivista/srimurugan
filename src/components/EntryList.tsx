@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { DeleteEntry } from "./DeleteEntry";
 import { formatDate, formatINR } from "@/lib/format";
+import type { GiveReceipt } from "@/lib/ledger";
 import type { Entry } from "@/lib/types";
 
 const kindLabel = {
@@ -31,10 +32,14 @@ export function EntryList({
   entries,
   empty,
   pendingIds = [],
+  pendingAmounts = {},
+  received = {},
 }: {
   entries: Entry[];
   empty: string;
   pendingIds?: number[];
+  pendingAmounts?: Record<number, number>;
+  received?: Record<number, GiveReceipt[]>;
 }) {
   const pending = new Set(pendingIds);
   if (entries.length === 0) {
@@ -75,7 +80,17 @@ export function EntryList({
                 {meta ? <p className="mt-1 text-xs text-ink/55">{meta}</p> : null}
               </div>
               <span className="flex shrink-0 items-center gap-1">
-                {entry.paymentMode === "pending" || (entry.kind === "give" && pending.has(entry.id)) ? (
+                {entry.kind === "give" && entry.closed ? (
+                  <span className="rounded-full bg-slate-700 px-2 py-1 text-[11px] font-semibold text-white">
+                    Closed
+                  </span>
+                ) : null}
+                {entry.kind === "give" && !entry.closed && !pending.has(entry.id) ? (
+                  <span className="rounded-full bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white">
+                    Received
+                  </span>
+                ) : null}
+                {entry.paymentMode === "pending" || (entry.kind === "give" && !entry.closed && pending.has(entry.id)) ? (
                   <span className="rounded-full bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900">
                     Pending
                   </span>
@@ -86,6 +101,9 @@ export function EntryList({
               </span>
             </div>
             <p className="mt-3 font-display text-xl sm:text-2xl">{formatINR(entry.amount)}</p>
+            {entry.kind === "receive" && entry.noProfit ? (
+              <p className="mt-1 text-sm text-ink/70">No profit</p>
+            ) : null}
             {entry.kind !== "expense" && entry.commissionAmount > 0 ? (
               <p className="mt-1 text-sm text-ink/70">
                 Commission {formatINR(entry.commissionAmount)}
@@ -99,6 +117,18 @@ export function EntryList({
               <p className="mt-1 text-sm text-ink/70">
                 {entry.returnAmount != null ? `Return ${formatINR(entry.returnAmount)}` : "Return"}
                 {entry.returnDate ? ` on ${formatDate(entry.returnDate)}` : ""}
+              </p>
+            ) : null}
+            {entry.kind === "give"
+              ? (received[entry.id] ?? []).map((item, index) => (
+                  <p key={`${item.date}-${item.amount}-${index}`} className="mt-1 text-sm text-emerald-800">
+                    Received {formatINR(item.amount)} on {formatDate(item.date)}
+                  </p>
+                ))
+              : null}
+            {entry.kind === "give" && pendingAmounts[entry.id] ? (
+              <p className="mt-1 text-sm font-semibold text-amber-900">
+                Pending {formatINR(pendingAmounts[entry.id])}
               </p>
             ) : null}
             {entry.notes ? <p className="mt-2 text-sm text-ink/70">{entry.notes}</p> : null}
