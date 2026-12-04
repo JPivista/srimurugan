@@ -20,7 +20,12 @@ export default async function LedgerPage({
   const [listed, standing] = result.data;
   const pendingAmounts = standing.pendingAmounts;
   const pendingIds = Object.keys(pendingAmounts).map(Number);
-  const entries = listed.filter((entry) => matchesGiveStatus(entry, filters.status, pendingAmounts));
+  const paired = new Set(standing.pairedReceiveIds);
+  const entries = listed.filter((entry) => {
+    if (!matchesGiveStatus(entry, filters.status, pendingAmounts)) return false;
+    if (filters.kind === "receive") return true;
+    return !(entry.kind === "receive" && paired.has(entry.id));
+  });
   return (
       <div>
         <div className="flex items-baseline justify-between gap-3">

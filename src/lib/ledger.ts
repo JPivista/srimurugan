@@ -159,7 +159,7 @@ export async function getEntry(id: number) {
   return row ? mapEntry(row) : null;
 }
 
-export type GiveReceipt = { amount: number; date: string };
+export type GiveReceipt = { amount: number; date: string; noProfit: boolean; profit: number };
 
 async function settleBooks(excludeId?: number) {
   const rows = await (await entries())
@@ -171,11 +171,21 @@ async function settleBooks(excludeId?: number) {
     .toArray();
   const map = new Map<string, CustomerDue>();
   const collected = new Map<number, GiveReceipt[]>();
-  const note = (giveId: number, amount: number, date: string) => {
+  const receiveAmount = new Map<number, number>();
+  const applied = new Map<number, number>();
+  const note = (
+    giveId: number,
+    amount: number,
+    date: string,
+    receiveId: number,
+    noProfit: boolean,
+    profit: number,
+  ) => {
     if (amount <= 0) return;
     const list = collected.get(giveId) ?? [];
-    list.push({ amount, date });
+    list.push({ amount, date, noProfit, profit });
     collected.set(giveId, list);
+    applied.set(receiveId, roundMoney((applied.get(receiveId) ?? 0) + amount));
   };
   for (const row of rows) {
     if (excludeId && row._id === excludeId) continue;
@@ -208,6 +218,7 @@ async function settleBooks(excludeId?: number) {
       });
     }
     if (entry.kind === "receive") {
+      receiveAmount.set(entry.id, entry.amount);
       const principalBack = Math.min(
         entry.amount,
         Math.max(0, entry.amount - entry.commissionAmount),
@@ -216,7 +227,7 @@ async function settleBooks(excludeId?: number) {
         (loan) => loan.outstanding > 0 && Math.abs(loan.outstanding - entry.amount) < 0.01,
       );
       if (exact) {
-        note(exact.id, entry.amount, entry.txnDate);
+        note(exact.id, entry.amount, entry.txnDate, entry.id, entry.noProfit, entry.commissionAmount);
         exact.outstanding = 0;
         exact.principal = 0;
       } else {
@@ -234,9 +245,33 @@ async function settleBooks(excludeId?: number) {
           }
           if (hold > 0) {
             const takeHold = Math.min(loan.outstanding, hold);
-            if (takeHold > 0) note(loan.id, takeHold, entry.txnDate);
+            if (takeHold > 0) {
+              const whole = Math.abs(takeHold - entry.amount) < 0.01;
+              note(
+                loan.id,
+                takeHold,
+                entry.txnDate,
+                entry.id,
+                entry.noProfit,
+                whole ? entry.commissionAmount : 0,
+              );
+            }
             loan.outstanding = roundMoney(loan.outstanding - takeHold);
             hold = roundMoney(hold - takeHold);
+          }
+        }
+        if (touched.size === 1) {
+          const giveId = [...touched][0];
+          const list = collected.get(giveId);
+          const item = list?.[list.length - 1];
+          if (item) {
+            const short = roundMoney(entry.amount - (applied.get(entry.id) ?? 0));
+            if (short > 0.01) {
+              item.amount = roundMoney(item.amount + short);
+              applied.set(entry.id, entry.amount);
+            }
+            item.profit = entry.commissionAmount;
+            item.noProfit = entry.noProfit;
           }
         }
         if (entry.noProfit) {
@@ -266,7 +301,10 @@ async function settleBooks(excludeId?: number) {
   }
   const received: Record<number, GiveReceipt[]> = {};
   for (const [id, list] of collected) received[id] = list;
-  return { dues, pendingAmounts, received };
+  const pairedReceiveIds = [...receiveAmount.keys()].filter(
+    (id) => Math.abs((applied.get(id) ?? 0) - (receiveAmount.get(id) ?? 0)) < 0.01,
+  );
+  return { dues, pendingAmounts, received, pairedReceiveIds };
 }
 
 export async function customerDues(excludeId?: number): Promise<CustomerDue[]> {
@@ -274,8 +312,8 @@ export async function customerDues(excludeId?: number): Promise<CustomerDue[]> {
 }
 
 export async function giveStanding() {
-  const { pendingAmounts, received } = await settleBooks();
-  return { pendingAmounts, received };
+  const { pendingAmounts, received, pairedReceiveIds } = await settleBooks();
+  return { pendingAmounts, received, pairedReceiveIds };
 }
 
 export async function pendingGiveAmounts() {
@@ -460,7 +498,7 @@ export async function getDashboard(): Promise<Dashboard> {
     getOpeningBalances(),
     sumTotals(),
     sumTotals({ txnDate: today }),
-    listEntries({ limit: 6 }),
+    listEntries({ limit: 12 }),
   ]);
 
   return {

@@ -104,13 +104,25 @@ export function EntryList({
             {entry.kind === "receive" && entry.noProfit ? (
               <p className="mt-1 text-sm text-ink/70">No profit</p>
             ) : null}
-            {entry.kind !== "expense" && entry.commissionAmount > 0 ? (
+            {entry.kind === "give" && (received[entry.id] ?? []).some((item) => item.noProfit) ? (
+              <p className="mt-1 text-sm text-ink/70">No profit</p>
+            ) : entry.kind !== "expense" && entry.commissionAmount > 0 ? (
               <p className="mt-1 text-sm text-ink/70">
-                Commission {formatINR(entry.commissionAmount)}
+                Commission{" "}
+                {formatINR(
+                  entry.kind === "give"
+                    ? (received[entry.id] ?? []).reduce((sum, item) => sum + item.profit, 0) ||
+                      entry.commissionAmount
+                    : entry.commissionAmount,
+                )}
                 {entry.commissionPerLakh != null
                   ? ` · ₹${entry.commissionPerLakh} per lakh`
                   : ""}
-                {entry.kind === "give" ? " · counted when received" : " · in profit"}
+                {entry.kind === "give"
+                  ? pending.has(entry.id)
+                    ? " · counted when received"
+                    : " · in profit"
+                  : " · in profit"}
               </p>
             ) : null}
             {entry.kind === "give" && (entry.returnDate || entry.returnAmount != null) ? (
