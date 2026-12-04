@@ -1,4 +1,12 @@
-export type Kind = "give" | "receive" | "expense" | "investment" | "income";
+export type Kind =
+  | "give"
+  | "receive"
+  | "expense"
+  | "investment"
+  | "income"
+  | "weekly"
+  | "daily"
+  | "collection";
 export type PaymentMode = "cash" | "bank" | "upi" | "opening" | "pending";
 
 export type Entry = {
@@ -19,6 +27,9 @@ export type Entry = {
   receivedFrom: string | null;
   noProfit: boolean;
   closed: boolean;
+  periods: number | null;
+  installment: number | null;
+  schemeId: number | null;
 };
 
 export type Dashboard = {

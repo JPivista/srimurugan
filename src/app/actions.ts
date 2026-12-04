@@ -7,6 +7,7 @@ import { dbFailure } from "@/lib/db";
 import {
   deleteEntry,
   draftFromForm,
+  recordCollection,
   saveEntry,
   saveOpeningBalances,
 } from "@/lib/ledger";
@@ -56,9 +57,39 @@ export async function saveTransaction(
         ? "/app/investment"
         : draft.kind === "income"
           ? "/app/income"
-          : draft.id
-            ? "/app/ledger"
-            : "/app";
+          : draft.kind === "weekly"
+            ? "/app/collect?type=weekly"
+            : draft.kind === "daily"
+              ? "/app/collect?type=daily"
+              : draft.id
+                ? "/app/ledger"
+                : "/app";
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof Error && !("code" in error)) {
+      return { error: error.message };
+    }
+    return { error: dbFailure(error).message };
+  }
+  redirect(next);
+}
+
+export async function collectInstallment(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await verifySession();
+  const schemeId = Number(formData.get("schemeId"));
+  const type = String(formData.get("type") || "weekly");
+  const next = type === "daily" ? "/app/collect?type=daily" : "/app/collect?type=weekly";
+  try {
+    const mode = String(formData.get("paymentMode") || "bank");
+    await recordCollection(
+      schemeId,
+      String(formData.get("txnDate") || ""),
+      mode === "cash" || mode === "upi" || mode === "bank" ? mode : "bank",
+    );
+    refresh();
   } catch (error) {
     unstable_rethrow(error);
     if (error instanceof Error && !("code" in error)) {

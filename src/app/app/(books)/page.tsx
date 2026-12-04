@@ -16,6 +16,10 @@ export default async function HomePage() {
   const [book, standing] = result.data;
   const pendingAmounts = standing.pendingAmounts;
   const pendingIds = Object.keys(pendingAmounts).map(Number);
+  const paired = new Set(standing.pairedReceiveIds);
+  const recent = book.recent
+    .filter((entry) => !(entry.kind === "receive" && paired.has(entry.id)))
+    .slice(0, 6);
   const fresh = book.given === 0 && book.received === 0 && book.expenses === 0;
 
   return (
@@ -153,7 +157,7 @@ export default async function HomePage() {
             </span>
           </div>
           <EntryList
-            entries={book.recent}
+            entries={recent}
             empty="No records yet."
             pendingIds={pendingIds}
             pendingAmounts={pendingAmounts}
