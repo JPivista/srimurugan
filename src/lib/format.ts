@@ -40,6 +40,36 @@ function isoUtc(iso: string) {
   return Date.UTC(year, month - 1, day);
 }
 
+export function addDays(iso: string, days: number) {
+  const utc = isoUtc(iso);
+  if (utc == null) return iso.slice(0, 10);
+  const next = new Date(utc + days * 86_400_000);
+  const year = next.getUTCFullYear();
+  const month = String(next.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(next.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Next unpaid installment. The first one is one interval after the start, then one interval after each payment. */
+export function nextCollectionDate(startISO: string, step: number, paymentDates: string[]) {
+  const paid = paymentDates
+    .map((date) => date.slice(0, 10))
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
+    .sort();
+  const fromSchedule = addDays(startISO, step * (paid.length + 1));
+  if (paid.length === 0) return fromSchedule;
+  const afterLast = addDays(paid[paid.length - 1], step);
+  return fromSchedule > afterLast ? fromSchedule : afterLast;
+}
+
+/** Whole days from the first date to the second. Negative when the second date is earlier. */
+export function daysBetween(fromISO: string, toISO: string) {
+  const from = isoUtc(fromISO);
+  const to = isoUtc(toISO);
+  if (from == null || to == null) return null;
+  return Math.round((to - from) / 86_400_000);
+}
+
 /** Inclusive days from the give date through the return date. The same day counts as 1. */
 export function daysCharged(fromISO: string, toISO: string) {
   const from = isoUtc(fromISO);

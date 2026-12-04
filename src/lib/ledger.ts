@@ -4,6 +4,8 @@ import {
   commissionFor,
   commissionFromReturn,
   commissionOnReceipt,
+  daysBetween,
+  nextCollectionDate,
   dueAsOf,
   parseMoney,
   parseRate,
@@ -38,6 +40,9 @@ type EntryDoc = {
   receivedFrom: string | null;
   noProfit?: boolean;
   closed?: boolean;
+  periods?: number | null;
+  installment?: number | null;
+  schemeId?: number | null;
 };
 
 type Totals = {
@@ -78,6 +83,9 @@ function mapEntry(doc: EntryDoc): Entry {
     receivedFrom: doc.receivedFrom,
     noProfit: Boolean(doc.noProfit),
     closed: Boolean(doc.closed),
+    periods: doc.periods == null ? null : Number(doc.periods),
+    installment: doc.installment == null ? null : Number(doc.installment),
+    schemeId: doc.schemeId == null ? null : Number(doc.schemeId),
   };
 }
 
@@ -359,7 +367,10 @@ function isKind(value: string | undefined): value is Kind {
     value === "receive" ||
     value === "expense" ||
     value === "investment" ||
-    value === "income"
+    value === "income" ||
+    value === "weekly" ||
+    value === "daily" ||
+    value === "collection"
   );
 }
 
@@ -370,7 +381,7 @@ function isDate(value: string | undefined) {
 export async function listEntries(filters: ListFilters = {}) {
   const filter: Filter<EntryDoc> = {};
   if (isKind(filters.kind)) filter.kind = filters.kind;
-  else filter.kind = { $nin: ["investment", "income"] };
+  else filter.kind = { $nin: ["investment", "income", "weekly", "daily", "collection"] };
   if (filters.q?.trim()) {
     const pattern = filters.q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const like = new RegExp(pattern, "i");
@@ -406,22 +417,48 @@ async function sumTotals(match: Filter<EntryDoc> = {}): Promise<Totals> {
           _id: null,
           given: {
             $sum: {
-              $cond: [{ $and: [{ $eq: ["$kind", "give"] }, bankMode] }, "$amount", 0],
+              $cond: [
+                {
+                  $or: [
+                    { $and: [{ $eq: ["$kind", "give"] }, bankMode] },
+                    {
+                      $and: [
+                        { $in: ["$kind", ["weekly", "daily"]] },
+                        { $in: ["$paymentMode", ["bank", "upi"]] },
+                      ],
+                    },
+                  ],
+                },
+                "$amount",
+                0,
+              ],
             },
           },
           received: {
             $sum: {
-              $cond: [{ $and: [{ $eq: ["$kind", "receive"] }, bankMode] }, "$amount", 0],
+              $cond: [
+                { $and: [{ $in: ["$kind", ["receive", "collection"]] }, bankMode] },
+                "$amount",
+                0,
+              ],
             },
           },
           cashGiven: {
             $sum: {
-              $cond: [{ $and: [{ $eq: ["$kind", "give"] }, cashMode] }, "$amount", 0],
+              $cond: [
+                { $and: [{ $in: ["$kind", ["give", "weekly", "daily"]] }, cashMode] },
+                "$amount",
+                0,
+              ],
             },
           },
           cashReceived: {
             $sum: {
-              $cond: [{ $and: [{ $eq: ["$kind", "receive"] }, cashMode] }, "$amount", 0],
+              $cond: [
+                { $and: [{ $in: ["$kind", ["receive", "collection"]] }, cashMode] },
+                "$amount",
+                0,
+              ],
             },
           },
           invested: { $sum: { $cond: [{ $eq: ["$kind", "investment"] }, "$amount", 0] } },
@@ -470,7 +507,9 @@ async function sumTotals(match: Filter<EntryDoc> = {}): Promise<Totals> {
           },
           expenses: { $sum: { $cond: [{ $eq: ["$kind", "expense"] }, "$amount", 0] } },
           profit: {
-            $sum: { $cond: [{ $eq: ["$kind", "receive"] }, "$commissionAmount", 0] },
+            $sum: {
+              $cond: [{ $in: ["$kind", ["receive", "collection"]] }, "$commissionAmount", 0],
+            },
           },
         },
       },
@@ -597,11 +636,14 @@ export type Draft = {
   receivedFrom: string | null;
   noProfit: boolean;
   closed: boolean;
+  periods?: number | null;
+  installment?: number | null;
+  schemeId?: number | null;
 };
 
 export function draftFromForm(formData: FormData): Draft {
   const kindRaw = String(formData.get("kind") || "");
-  if (!isKind(kindRaw)) throw new Error("Choose give, receive, expense, investment, or income.");
+  if (!isKind(kindRaw)) throw new Error("Choose a record type.");
   const txnDate = String(formData.get("txnDate") || "");
   if (!isDate(txnDate)) throw new Error("Choose a valid date.");
   const amount = parseMoney(String(formData.get("amount") || ""));
@@ -640,6 +682,42 @@ export function draftFromForm(formData: FormData): Draft {
   }
 
   const customerName = cleanText(String(formData.get("customerName") || ""), 120);
+  if (kindRaw === "weekly" || kindRaw === "daily") {
+    if (customerName.length < 2) throw new Error("Customer name is required.");
+    const periods = Number(String(formData.get("periods") || ""));
+    if (!Number.isInteger(periods) || periods < 1 || periods > 1000) {
+      throw new Error(kindRaw === "weekly" ? "Enter the total weeks." : "Enter the total days.");
+    }
+    const installment = parseMoney(String(formData.get("installment") || ""));
+    if (installment == null) {
+      throw new Error(kindRaw === "weekly" ? "Enter the weekly collection amount." : "Enter the daily collection amount.");
+    }
+    const modeRaw = String(formData.get("paymentMode") || "bank");
+    const paymentMode: PaymentMode =
+      modeRaw === "bank" || modeRaw === "upi" || modeRaw === "cash" ? modeRaw : "bank";
+    return {
+      id,
+      kind: kindRaw,
+      customerName,
+      accountNumber: "",
+      mobile: "",
+      amount,
+      commissionPerLakh: null,
+      commissionAmount: roundMoney(Math.max(0, installment * periods - amount)),
+      paymentMode,
+      reason: null,
+      notes: notesRaw || null,
+      txnDate,
+      returnDate: null,
+      returnAmount: null,
+      receivedFrom: null,
+      noProfit: false,
+      closed: false,
+      periods,
+      installment,
+      schemeId: null,
+    };
+  }
   if (kindRaw === "income" || kindRaw === "investment") {
     if (customerName.length < 2) {
       throw new Error(kindRaw === "income" ? "Enter who the income came from." : "Investor name is required.");
@@ -734,6 +812,9 @@ function entryFields(draft: Draft): Omit<EntryDoc, "_id"> {
     receivedFrom: draft.receivedFrom,
     noProfit: draft.noProfit,
     closed: draft.closed,
+    periods: draft.periods ?? null,
+    installment: draft.installment ?? null,
+    schemeId: draft.schemeId ?? null,
   };
 }
 
@@ -771,7 +852,133 @@ export async function saveEntry(draft: Draft) {
 }
 
 export async function deleteEntry(id: number) {
-  await (await entries()).deleteOne({ _id: id });
+  const col = await entries();
+  const row = await col.findOne({ _id: id });
+  await col.deleteOne({ _id: id });
+  if (row?.kind === "weekly" || row?.kind === "daily") {
+    await col.deleteMany({ kind: "collection", schemeId: id });
+  }
+  if (row?.kind === "collection" && row.schemeId) {
+    await col.updateOne({ _id: row.schemeId }, { $set: { closed: false } });
+  }
+}
+
+export async function collectionReminders(today = todayISO()) {
+  const col = await entries();
+  const schemes = await col
+    .find({ kind: { $in: ["weekly", "daily"] }, closed: { $ne: true } })
+    .toArray();
+  const payments = await col.find({ kind: "collection" }).toArray();
+  const paidDates = new Map<number, string[]>();
+  for (const row of payments) {
+    if (row.schemeId == null) continue;
+    const dates = paidDates.get(row.schemeId) ?? [];
+    dates.push(String(row.txnDate));
+    paidDates.set(row.schemeId, dates);
+  }
+  const reminders: {
+    id: number;
+    name: string;
+    kind: "weekly" | "daily";
+    amount: number;
+    dueDate: string;
+    daysPast: number;
+  }[] = [];
+  for (const scheme of schemes) {
+    const periods = Number(scheme.periods || 0);
+    const dates = paidDates.get(scheme._id) ?? [];
+    if (periods < 1 || dates.length >= periods) continue;
+    const step = scheme.kind === "daily" ? 1 : 7;
+    const dueDate = nextCollectionDate(String(scheme.txnDate).slice(0, 10), step, dates);
+    const daysPast = daysBetween(dueDate, today);
+    if (daysPast == null || daysPast < 0 || daysPast > 2) continue;
+    reminders.push({
+      id: scheme._id,
+      name: scheme.customerName || "Customer",
+      kind: scheme.kind === "daily" ? "daily" : "weekly",
+      amount: Number(scheme.installment || 0),
+      dueDate,
+      daysPast,
+    });
+  }
+  reminders.sort((a, b) => b.daysPast - a.daysPast || a.name.localeCompare(b.name));
+  return reminders;
+}
+
+export async function collectionSchemes(kind: "weekly" | "daily") {
+  const col = await entries();
+  const schemes = (await col.find({ kind }).sort({ txnDate: -1, _id: -1 }).toArray()).map(mapEntry);
+  const payments = await col.find({ kind: "collection" }).toArray();
+  const byScheme = new Map<number, { count: number; total: number; profit: number; dates: string[] }>();
+  for (const row of payments) {
+    if (row.schemeId == null) continue;
+    const current = byScheme.get(row.schemeId) ?? { count: 0, total: 0, profit: 0, dates: [] };
+    current.count += 1;
+    current.total = roundMoney(current.total + Number(row.amount));
+    current.profit = roundMoney(current.profit + Number(row.commissionAmount));
+    current.dates.push(String(row.txnDate));
+    byScheme.set(row.schemeId, current);
+  }
+  const step = kind === "daily" ? 1 : 7;
+  return schemes.map((scheme) => {
+    const paid = byScheme.get(scheme.id) ?? { count: 0, total: 0, profit: 0, dates: [] };
+    const periods = scheme.periods ?? 0;
+    const installment = scheme.installment ?? 0;
+    const target = roundMoney(installment * periods);
+    return {
+      scheme,
+      count: paid.count,
+      total: paid.total,
+      profit: paid.profit,
+      target,
+      left: Math.max(0, periods - paid.count),
+      expectedProfit: roundMoney(Math.max(0, target - scheme.amount)),
+      nextDue: nextCollectionDate(scheme.txnDate, step, paid.dates),
+    };
+  });
+}
+
+export async function recordCollection(schemeId: number, txnDate: string, paymentMode: PaymentMode) {
+  if (!isDate(txnDate)) throw new Error("Choose a valid date.");
+  const col = await entries();
+  const scheme = await col.findOne({ _id: schemeId, kind: { $in: ["weekly", "daily"] } });
+  if (!scheme) throw new Error("That collection was not found.");
+  const periods = Number(scheme.periods || 0);
+  const installment = Number(scheme.installment || 0);
+  if (periods < 1 || installment <= 0) throw new Error("This collection is missing the term or the amount.");
+  const payments = await col.find({ kind: "collection", schemeId }).toArray();
+  if (scheme.closed || payments.length >= periods) throw new Error("This collection is already closed.");
+  const collected = payments.reduce((sum, row) => sum + Number(row.amount), 0);
+  const principalLeft = Math.max(0, Number(scheme.amount) - collected);
+  const profit = roundMoney(Math.max(0, installment - principalLeft));
+  const mode: PaymentMode =
+    paymentMode === "cash" || paymentMode === "upi" || paymentMode === "bank" ? paymentMode : "bank";
+  const id = await nextEntryId();
+  await col.insertOne({
+    _id: id,
+    kind: "collection",
+    customerName: scheme.customerName,
+    accountNumber: null,
+    mobile: null,
+    amount: installment,
+    commissionPerLakh: null,
+    commissionAmount: profit,
+    paymentMode: mode,
+    reason: null,
+    notes: null,
+    txnDate,
+    returnDate: null,
+    returnAmount: null,
+    receivedFrom: null,
+    noProfit: false,
+    closed: false,
+    periods: null,
+    installment: null,
+    schemeId,
+  });
+  if (payments.length + 1 >= periods) {
+    await col.updateOne({ _id: schemeId }, { $set: { closed: true } });
+  }
 }
 
 export function blankEntry(partial?: Partial<Entry>) {
