@@ -10,6 +10,9 @@ const kindLabel = {
   expense: "Expense",
   investment: "Investment",
   income: "Chit",
+  weekly: "Weekly",
+  daily: "Daily",
+  collection: "Collection",
 } as const;
 
 const kindClass = {
@@ -18,6 +21,9 @@ const kindClass = {
   expense: "bg-red-800 text-white",
   investment: "bg-sky-800 text-white",
   income: "bg-teal-700 text-white",
+  weekly: "bg-gold text-ink",
+  daily: "bg-maroon text-white",
+  collection: "bg-gold/40 text-ink",
 } as const;
 
 type SortKey = "name" | "pending";
