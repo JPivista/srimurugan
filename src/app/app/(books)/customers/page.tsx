@@ -15,10 +15,17 @@ export default async function CustomersPage() {
   const people = result.data;
   return (
       <div>
-        <h1 className="font-display text-3xl">People</h1>
-        <p className="mt-1 mb-5 text-sm text-ink/60">
-          Outstanding is money given that has not been received back.
-        </p>
+        <div className="mb-5 flex items-baseline justify-between gap-3">
+          <div>
+            <h1 className="font-display text-3xl">People</h1>
+            <p className="mt-1 text-sm text-ink/60">
+              Outstanding is money given that has not been received back.
+            </p>
+          </div>
+          <Link href="/app/ledger" className="text-sm font-semibold text-maroon">
+            Ledger
+          </Link>
+        </div>
         {people.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-line bg-card px-4 py-8 text-center text-sm text-ink/60">
             No customers yet.{" "}

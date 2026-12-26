@@ -105,13 +105,16 @@ export default async function HomePage() {
             <p className="mt-2 font-display text-xl text-ink sm:text-2xl">{formatINR(book.profit)}</p>
             <p className="mt-1 text-xs leading-5 text-ink/55">Commission on money received</p>
           </article>
-          <article className="rounded-2xl border border-line bg-card p-4">
+          <Link
+            href="/app/customers"
+            className="rounded-2xl border border-line bg-card p-4 block"
+          >
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/45">
               With customers
             </p>
             <p className="mt-2 font-display text-xl sm:text-2xl">{formatINR(book.withCustomers)}</p>
-            <p className="mt-1 text-xs leading-5 text-ink/55">Given and still out</p>
-          </article>
+            <p className="mt-1 text-xs leading-5 text-ink/55">Given and still out · People</p>
+          </Link>
         </div>
 
         <section className="grid grid-cols-3 gap-2">

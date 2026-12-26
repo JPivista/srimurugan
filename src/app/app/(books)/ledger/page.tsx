@@ -43,6 +43,9 @@ export default async function LedgerPage({
             <Link href="/app/entry" className="text-maroon">
               New entry
             </Link>
+            <Link href="/app/customers" className="text-maroon">
+              People
+            </Link>
             <Link href="/app/records" className="text-maroon">
               Records
             </Link>

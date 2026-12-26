@@ -277,16 +277,19 @@ export function EntryForm({
         <div
           role="radiogroup"
           aria-labelledby="kind-label"
-          className="mt-2 grid grid-cols-3 gap-2"
+          className="mt-2 flex w-full max-w-full flex-nowrap gap-1"
         >
           {kinds.filter((item) => item.id !== "investment" && item.id !== "income").map((item) => {
             const on = kind === item.id;
+            const label =
+              item.id === "adjustment" ? "Correct" : item.id === "receive" ? "Receive" : item.label;
             return (
               <button
                 key={item.id}
                 type="button"
                 role="radio"
                 aria-checked={on}
+                aria-label={item.id === "adjustment" ? "Bank correction" : item.label}
                 onClick={() => {
                   setKind(item.id);
                   if (item.id !== "investment") {
@@ -297,13 +300,13 @@ export function EntryForm({
                     applyReceipt(customerName, amount, false, txnDate);
                   }
                 }}
-                className={`min-h-12 rounded-xl border px-1 text-xs font-semibold sm:text-sm ${
+                className={`min-w-0 flex-1 basis-0 rounded-lg border py-2.5 text-[10px] font-semibold leading-none sm:text-[11px] ${
                   on
                     ? "border-gold bg-gold text-ink"
                     : "border-line bg-card text-ink"
                 }`}
               >
-                {item.label}
+                {label}
               </button>
             );
           })}
