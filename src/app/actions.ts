@@ -9,6 +9,8 @@ import {
   draftFromForm,
   recordCollection,
   saveEntry,
+  findDuplicateGive,
+  saveBankCheck,
   saveOpeningBalances,
 } from "@/lib/ledger";
 import { authConfigured, credentialsMatch, safeNext } from "@/lib/session";
@@ -50,14 +52,30 @@ export async function saveTransaction(
   let next = "/app";
   try {
     const draft = draftFromForm(formData);
+    const confirmDuplicate = formData.get("confirmDuplicate") === "1";
+    if (draft.kind === "give" && !confirmDuplicate) {
+      const duplicate = await findDuplicateGive(
+        draft.customerName,
+        draft.txnDate,
+        draft.amount,
+        draft.id,
+      );
+      if (duplicate) {
+        return {
+          duplicateWarning: `A give to ${duplicate.customerName} for the same amount on ${duplicate.txnDate.slice(0, 10)} is already in the ledger. Save anyway only if this is a second payment.`,
+        };
+      }
+    }
     await saveEntry(draft);
     refresh();
     next =
-      draft.kind === "investment"
-        ? "/app/investment"
-        : draft.kind === "income"
-          ? "/app/income"
-          : draft.kind === "weekly"
+      draft.kind === "adjustment"
+        ? "/app/settings"
+        : draft.kind === "investment"
+          ? "/app/investment"
+          : draft.kind === "income"
+            ? "/app/income"
+            : draft.kind === "weekly"
             ? "/app/collect?type=weekly"
             : draft.kind === "daily"
               ? "/app/collect?type=daily"
@@ -106,6 +124,27 @@ export async function removeTransaction(formData: FormData) {
   if (!Number.isInteger(id) || id <= 0) return;
   await deleteEntry(id);
   refresh();
+}
+
+export async function saveBankCheckAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await verifySession();
+  try {
+    await saveBankCheck(
+      String(formData.get("checkDate") || ""),
+      String(formData.get("actualBalance") || ""),
+    );
+    refresh();
+    return { ok: true };
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof Error && !("code" in error)) {
+      return { error: error.message };
+    }
+    return { error: dbFailure(error).message };
+  }
 }
 
 export async function saveBankBalance(

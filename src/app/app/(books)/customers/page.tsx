@@ -15,10 +15,17 @@ export default async function CustomersPage() {
   const people = result.data;
   return (
       <div>
-        <h1 className="font-display text-3xl">People</h1>
-        <p className="mt-1 mb-5 text-sm text-ink/60">
-          Outstanding is money given that has not been received back.
-        </p>
+        <div className="mb-5 flex items-baseline justify-between gap-3">
+          <div>
+            <h1 className="font-display text-3xl">People</h1>
+            <p className="mt-1 text-sm text-ink/60">
+              Outstanding is money given that has not been received back.
+            </p>
+          </div>
+          <Link href="/app/ledger" className="text-sm font-semibold text-maroon">
+            Ledger
+          </Link>
+        </div>
         {people.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-line bg-card px-4 py-8 text-center text-sm text-ink/60">
             No customers yet.{" "}
@@ -32,7 +39,14 @@ export default async function CustomersPage() {
               <li key={person.name.toLowerCase()} className="rounded-2xl border border-line bg-card p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="font-medium">{person.name}</p>
+                    <p className="font-medium">
+                      <Link
+                        href={`/app/ledger?q=${encodeURIComponent(person.name)}`}
+                        className="text-maroon hover:underline"
+                      >
+                        {person.name}
+                      </Link>
+                    </p>
                     <p className="mt-1 text-xs text-ink/55">
                       {[
                         person.accountNumber ? `A/c ${person.accountNumber}` : "",

@@ -8,6 +8,7 @@ const kindLabel = {
   give: "Given",
   receive: "Received",
   expense: "Expense",
+  adjustment: "Correction",
   investment: "Investment",
   income: "Chit",
   weekly: "Weekly",
@@ -19,6 +20,7 @@ const kindClass = {
   give: "bg-maroon/25 text-maroon",
   receive: "bg-emerald-600 text-white",
   expense: "bg-red-800 text-white",
+  adjustment: "bg-violet-800 text-white",
   investment: "bg-sky-800 text-white",
   income: "bg-teal-700 text-white",
   weekly: "bg-gold text-ink",
@@ -60,7 +62,9 @@ export function EntryList({
     <ul className="space-y-3">
       {entries.map((entry) => {
         const title =
-          entry.kind === "expense" ? entry.reason || "Expense" : entry.customerName;
+          entry.kind === "expense" || entry.kind === "adjustment"
+            ? entry.reason || (entry.kind === "adjustment" ? "Bank correction" : "Expense")
+            : entry.customerName;
         const meta = [
           entry.accountNumber ? `A/c ${entry.accountNumber}` : "",
           entry.mobile || "",
@@ -106,7 +110,11 @@ export function EntryList({
                 </span>
               </span>
             </div>
-            <p className="mt-3 font-display text-xl sm:text-2xl">{formatINR(entry.amount)}</p>
+            <p className="mt-3 font-display text-xl sm:text-2xl">
+              {entry.kind === "adjustment"
+                ? `${entry.amount >= 0 ? "+" : ""}${formatINR(entry.amount)} bank`
+                : formatINR(entry.amount)}
+            </p>
             {entry.kind === "receive" && entry.noProfit ? (
               <p className="mt-1 text-sm text-ink/70">No profit</p>
             ) : null}
@@ -150,7 +158,15 @@ export function EntryList({
               </p>
             ) : null}
             {entry.notes ? <p className="mt-2 text-sm text-ink/70">{entry.notes}</p> : null}
-            <div className="mt-3 flex items-center gap-4">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {entry.kind === "give" && !entry.closed && pending.has(entry.id) ? (
+                <Link
+                  href={`/app/entry?receiveFrom=${entry.id}`}
+                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white"
+                >
+                  Receive
+                </Link>
+              ) : null}
               <Link
                 href={
                   entry.kind === "investment"

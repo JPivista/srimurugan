@@ -48,7 +48,7 @@ export function MobileNav() {
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       aria-label="Main"
     >
-      <ul className="grid grid-cols-6">
+      <ul className="grid grid-cols-5">
         {links.map((link) => {
           const on = active(pathname, link.href);
           return (
