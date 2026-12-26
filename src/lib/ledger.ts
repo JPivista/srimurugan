@@ -58,10 +58,24 @@ type Totals = {
   incomeCash: number;
   expenses: number;
   profit: number;
+  adjustmentBank: number;
 };
 
 const bankMode = { $ne: ["$paymentMode", "cash"] };
 const cashMode = { $eq: ["$paymentMode", "cash"] };
+
+function bankDelta(row: Pick<EntryDoc, "kind" | "amount" | "paymentMode">) {
+  const mode = row.paymentMode;
+  const amt = Number(row.amount);
+  if (row.kind === "adjustment") return amt;
+  if (row.kind === "expense") return -amt;
+  const skip = mode === "cash" || mode === "opening" || mode === "pending";
+  if (skip) return 0;
+  if (row.kind === "give" || row.kind === "weekly" || row.kind === "daily") return -amt;
+  if (row.kind === "receive" || row.kind === "collection" || row.kind === "income") return amt;
+  if (row.kind === "investment" && (mode === "bank" || mode === "upi")) return amt;
+  return 0;
+}
 
 function mapEntry(doc: EntryDoc): Entry {
   return {
@@ -160,6 +174,104 @@ export async function saveOpeningBalances(bankRaw: string, cashRaw: string) {
       { $set: { openingBalance, openingCash, updatedAt: new Date() } },
       { upsert: true },
     );
+}
+
+export type BankCheck = {
+  asOfDate: string;
+  actualBalance: number;
+  updatedAt: Date;
+};
+
+export async function getBankCheck(): Promise<BankCheck | null> {
+  await ensureSchema();
+  const db = await getDb();
+  const row = await db
+    .collection<{ _id: string; asOfDate: string; actualBalance: number; updatedAt: Date }>("settings")
+    .findOne({ _id: "bankCheck" });
+  if (!row?.asOfDate) return null;
+  return {
+    asOfDate: String(row.asOfDate).slice(0, 10),
+    actualBalance: Number(row.actualBalance),
+    updatedAt: row.updatedAt,
+  };
+}
+
+export async function saveBankCheck(dateRaw: string, balanceRaw: string) {
+  if (!isDate(dateRaw)) throw new Error("Choose the date you checked the bank.");
+  const actualBalance = readRupees(balanceRaw, "passbook balance");
+  await ensureSchema();
+  const db = await getDb();
+  await db
+    .collection<{ _id: string; asOfDate: string; actualBalance: number; updatedAt: Date }>(
+      "settings",
+    )
+    .updateOne(
+      { _id: "bankCheck" },
+      { $set: { asOfDate: dateRaw, actualBalance, updatedAt: new Date() } },
+      { upsert: true },
+    );
+}
+
+export async function appBankThroughDate(throughDate: string) {
+  const openings = await getOpeningBalances();
+  const rows = await (await entries())
+    .find({ txnDate: { $lte: throughDate } })
+    .sort({ txnDate: 1, _id: 1 })
+    .toArray();
+  let balance = openings.openingBalance;
+  for (const row of rows) balance = roundMoney(balance + bankDelta(row));
+  return balance;
+}
+
+export type BankMovement = {
+  id: number;
+  txnDate: string;
+  kind: Kind;
+  amount: number;
+  delta: number;
+  label: string;
+};
+
+export async function bankMovementsSince(afterDate: string): Promise<BankMovement[]> {
+  const rows = await (await entries())
+    .find({ txnDate: { $gt: afterDate } })
+    .sort({ txnDate: 1, _id: 1 })
+    .toArray();
+  const out: BankMovement[] = [];
+  for (const row of rows) {
+    const delta = bankDelta(row);
+    if (delta === 0) continue;
+    out.push({
+      id: row._id,
+      txnDate: String(row.txnDate).slice(0, 10),
+      kind: row.kind,
+      amount: Number(row.amount),
+      delta,
+      label: row.customerName || row.reason || kindLabel(row.kind),
+    });
+  }
+  return out;
+}
+
+function kindLabel(kind: Kind) {
+  if (kind === "adjustment") return "Bank correction";
+  if (kind === "expense") return "Expense";
+  return kind;
+}
+
+export async function findDuplicateGive(
+  customerName: string,
+  txnDate: string,
+  amount: number,
+  excludeId?: number,
+) {
+  const trimmed = customerName.trim();
+  if (trimmed.length < 2) return null;
+  const pattern = new RegExp(`^${trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+  const filter: Filter<EntryDoc> = { kind: "give", customerName: pattern, txnDate, amount };
+  if (excludeId) filter._id = { $ne: excludeId };
+  const row = await (await entries()).findOne(filter);
+  return row ? mapEntry(row) : null;
 }
 
 export async function getEntry(id: number) {
@@ -366,6 +478,7 @@ function isKind(value: string | undefined): value is Kind {
     value === "give" ||
     value === "receive" ||
     value === "expense" ||
+    value === "adjustment" ||
     value === "investment" ||
     value === "income" ||
     value === "weekly" ||
@@ -506,6 +619,9 @@ async function sumTotals(match: Filter<EntryDoc> = {}): Promise<Totals> {
             },
           },
           expenses: { $sum: { $cond: [{ $eq: ["$kind", "expense"] }, "$amount", 0] } },
+          adjustmentBank: {
+            $sum: { $cond: [{ $eq: ["$kind", "adjustment"] }, "$amount", 0] },
+          },
           profit: {
             $sum: {
               $cond: [{ $in: ["$kind", ["receive", "collection"]] }, "$commissionAmount", 0],
@@ -527,6 +643,7 @@ async function sumTotals(match: Filter<EntryDoc> = {}): Promise<Totals> {
     incomeBank: Number(row?.incomeBank ?? 0),
     incomeCash: Number(row?.incomeCash ?? 0),
     expenses: Number(row?.expenses ?? 0),
+    adjustmentBank: Number(row?.adjustmentBank ?? 0),
     profit: Number(row?.profit ?? 0),
   };
 }
@@ -552,7 +669,8 @@ export async function getDashboard(): Promise<Dashboard> {
       totals.received +
       totals.investedBank +
       totals.incomeBank -
-      totals.expenses,
+      totals.expenses +
+      totals.adjustmentBank,
     openingCash: openings.openingCash,
     cashGiven: totals.cashGiven,
     cashReceived: totals.cashReceived,
@@ -656,6 +774,32 @@ export function draftFromForm(formData: FormData): Draft {
   }
 
   const notesRaw = cleanText(String(formData.get("notes") || ""), 500);
+
+  if (kindRaw === "adjustment") {
+    const reason = cleanText(String(formData.get("reason") || ""), 255);
+    if (!reason) throw new Error("Enter a reason for this bank correction.");
+    const direction = String(formData.get("adjustmentDirection") || "up");
+    const signed = direction === "down" ? -amount : amount;
+    return {
+      id,
+      kind: "adjustment",
+      customerName: "",
+      accountNumber: "",
+      mobile: "",
+      amount: signed,
+      commissionPerLakh: null,
+      commissionAmount: 0,
+      paymentMode: null,
+      reason,
+      notes: notesRaw || null,
+      txnDate,
+      returnDate: null,
+      returnAmount: null,
+      receivedFrom: null,
+      noProfit: false,
+      closed: false,
+    };
+  }
 
   if (kindRaw === "expense") {
     const reason = cleanText(String(formData.get("reason") || ""), 255);
@@ -819,6 +963,11 @@ function entryFields(draft: Draft): Omit<EntryDoc, "_id"> {
 }
 
 export async function saveEntry(draft: Draft) {
+  if (draft.kind === "adjustment") {
+    draft.commissionAmount = 0;
+    draft.commissionPerLakh = null;
+    draft.customerName = "";
+  }
   if (draft.kind === "investment" || draft.kind === "income") {
     draft.commissionAmount = 0;
     draft.commissionPerLakh = null;
@@ -1001,4 +1150,19 @@ export function blankEntry(partial?: Partial<Entry>) {
     noProfit: Boolean(partial?.noProfit),
     closed: Boolean(partial?.closed),
   };
+}
+
+export function receiveDraftFromGive(give: Entry, pendingAmount: number) {
+  const mode =
+    give.paymentMode === "cash" || give.paymentMode === "upi" ? give.paymentMode : "bank";
+  return blankEntry({
+    kind: "receive",
+    customerName: give.customerName ?? "",
+    accountNumber: give.accountNumber,
+    mobile: give.mobile,
+    amount: pendingAmount,
+    commissionPerLakh: give.commissionPerLakh,
+    paymentMode: mode,
+    txnDate: todayISO(),
+  });
 }

@@ -7,6 +7,7 @@ const links = [
   { href: "/app", label: "Home" },
   { href: "/app/entry", label: "Entry" },
   { href: "/app/ledger", label: "Ledger" },
+  { href: "/app/customers", label: "People" },
   { href: "/app/income", label: "Chit" },
   { href: "/app/collect", label: "Collect" },
   { href: "/app/settings", label: "Bank" },

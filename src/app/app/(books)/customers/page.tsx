@@ -32,7 +32,14 @@ export default async function CustomersPage() {
               <li key={person.name.toLowerCase()} className="rounded-2xl border border-line bg-card p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="font-medium">{person.name}</p>
+                    <p className="font-medium">
+                      <Link
+                        href={`/app/ledger?q=${encodeURIComponent(person.name)}`}
+                        className="text-maroon hover:underline"
+                      >
+                        {person.name}
+                      </Link>
+                    </p>
                     <p className="mt-1 text-xs text-ink/55">
                       {[
                         person.accountNumber ? `A/c ${person.accountNumber}` : "",

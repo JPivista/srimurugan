@@ -36,6 +36,11 @@ const kinds: { id: Kind; label: string; hint: string }[] = [
     hint: "Reason and amount. The amount leaves the bank.",
   },
   {
+    id: "adjustment",
+    label: "Correction",
+    hint: "Match the passbook when you know the difference. Not an expense and not profit.",
+  },
+  {
     id: "investment",
     label: "Investment",
     hint: "Capital brought in. It is not profit. Bank or cash increases, unless this money is already in the opening.",
@@ -66,6 +71,8 @@ export function EntryForm({
   bankBalance,
   cashInHand,
   fixedKind,
+  receiveFromGiveId,
+  cancelHref,
 }: {
   initial: EntryInput;
   names: string[];
@@ -73,11 +80,25 @@ export function EntryForm({
   bankBalance: number;
   cashInHand: number;
   fixedKind?: Kind;
+  receiveFromGiveId?: number;
+  cancelHref?: string;
 }) {
   const [state, action, pending] = useActionState(saveTransaction, {});
+  const formRef = useRef<HTMLFormElement>(null);
+  const [forceDuplicate, setForceDuplicate] = useState(false);
   const [kind, setKind] = useState<Kind>(fixedKind ?? initial.kind);
   const [customerName, setCustomerName] = useState(initial.customerName);
-  const [amount, setAmount] = useState(initial.amount);
+  const startingAmount = useMemo(() => {
+    if (initial.kind !== "adjustment" || !initial.amount) return initial.amount;
+    const value = parseMoney(initial.amount);
+    return value != null ? String(Math.abs(value)) : initial.amount;
+  }, [initial.amount, initial.kind]);
+  const [amount, setAmount] = useState(startingAmount);
+  const [adjustmentDirection, setAdjustmentDirection] = useState<"up" | "down">(() => {
+    if (initial.kind !== "adjustment" || !initial.amount) return "up";
+    const value = parseMoney(initial.amount);
+    return value != null && value < 0 ? "down" : "up";
+  });
   const [txnDate, setTxnDate] = useState(initial.txnDate);
   const [returnDate, setReturnDate] = useState(initial.returnDate);
   const [returnAmount, setReturnAmount] = useState(initial.returnAmount);
@@ -86,13 +107,21 @@ export function EntryForm({
   const [noProfit, setNoProfit] = useState(initial.noProfit);
   const [closed, setClosed] = useState(initial.closed);
   const returnTouched = useRef(Boolean(initial.returnAmount));
-  const receiveAmountTouched = useRef(initial.kind === "receive" && Boolean(initial.amount));
+  const receiveAmountTouched = useRef(
+    initial.kind === "receive" && (Boolean(initial.amount) || receiveFromGiveId != null),
+  );
   const selected = kinds.find((item) => item.id === kind) ?? kinds[0];
 
   const preview = useMemo(() => {
     const rupees = parseMoney(amount);
     if (rupees == null) return "";
     if (kind === "expense") return `Bank reduces by ${formatINR(rupees)}.`;
+    if (kind === "adjustment") {
+      const signed = adjustmentDirection === "down" ? -rupees : rupees;
+      return signed >= 0
+        ? `Bank increases by ${formatINR(rupees)}.`
+        : `Bank reduces by ${formatINR(rupees)}.`;
+    }
     if (kind === "investment" || kind === "income") {
       if (paymentMode === "opening" || paymentMode === "pending") {
         return kind === "income"
@@ -128,11 +157,24 @@ export function EntryForm({
     if (perLakh == null) return bankLine;
     const commission = commissionFor(rupees, perLakh);
     return `${bankLine} Commission ${formatINR(commission)} is saved for when this money comes back.`;
-  }, [amount, customerName, dues, kind, noProfit, paymentMode, rate, returnAmount]);
+  }, [adjustmentDirection, amount, customerName, dues, kind, noProfit, paymentMode, rate, returnAmount]);
+
+  useEffect(() => {
+    if (forceDuplicate) formRef.current?.requestSubmit();
+  }, [forceDuplicate]);
 
   function dueFor(name: string) {
     const key = name.trim().toLowerCase();
-    return dues.find((item) => item.name.toLowerCase() === key) ?? null;
+    const due = dues.find((item) => item.name.toLowerCase() === key) ?? null;
+    if (!due || receiveFromGiveId == null) return due;
+    const loan = due.loans.find((item) => item.id === receiveFromGiveId);
+    if (!loan) return due;
+    return {
+      name: due.name,
+      principal: loan.principal,
+      expected: loan.outstanding,
+      loans: [loan],
+    };
   }
 
   function dueNow(name: string, asOf: string) {
@@ -219,8 +261,9 @@ export function EntryForm({
     (kind === "give" || kind === "expense") && rupees != null && rupees > available;
 
   return (
-    <form action={action} className="space-y-5">
+    <form ref={formRef} action={action} className="space-y-5">
       {initial.id ? <input type="hidden" name="id" value={initial.id} /> : null}
+      {forceDuplicate ? <input type="hidden" name="confirmDuplicate" value="1" /> : null}
       <input type="hidden" name="kind" value={kind} />
 
       {fixedKind ? (
@@ -269,35 +312,71 @@ export function EntryForm({
       </div>
       )}
 
-      {kind === "expense" ? (
-        <label className="block text-sm font-medium" htmlFor="reason">
-          Reason
-          <RequiredMark />
-          <input
-            id="reason"
-            name="reason"
-            required
-            defaultValue={initial.reason}
-            placeholder="Tea, fuel, office rent"
-            className={field}
-          />
-        </label>
+      {kind === "expense" || kind === "adjustment" ? (
+        <>
+          <label className="block text-sm font-medium" htmlFor="reason">
+            Reason
+            <RequiredMark />
+            <input
+              id="reason"
+              name="reason"
+              required
+              defaultValue={initial.reason}
+              placeholder={
+                kind === "adjustment" ? "Passbook rounding, bank charges" : "Tea, fuel, office rent"
+              }
+              className={field}
+            />
+          </label>
+          {kind === "adjustment" ? (
+            <label className="block text-sm font-medium" htmlFor="adjustmentDirection">
+              Bank balance
+              <select
+                id="adjustmentDirection"
+                name="adjustmentDirection"
+                value={adjustmentDirection}
+                onChange={(event) =>
+                  setAdjustmentDirection(event.target.value === "down" ? "down" : "up")
+                }
+                className={field}
+              >
+                <option value="up">Increase bank</option>
+                <option value="down">Decrease bank</option>
+              </select>
+            </label>
+          ) : null}
+        </>
       ) : (
         <>
-          <CustomerPicker
-            id="customerName"
-            name="customerName"
-            label={kind === "investment" ? "Investor name" : kind === "income" ? "Received from" : "Customer name"}
-            required
-            names={names}
-            defaultValue={initial.customerName}
-            onValueChange={(value) => {
-              setCustomerName(value);
-              if (kind !== "receive") return;
-              receiveAmountTouched.current = false;
-              applyReceipt(value, amount, false, txnDate);
-            }}
-          />
+          {receiveFromGiveId != null ? (
+            <>
+              <input type="hidden" name="customerName" value={customerName} />
+              <label className="block text-sm font-medium" htmlFor="customerName-readonly">
+                Customer name
+                <input
+                  id="customerName-readonly"
+                  readOnly
+                  value={customerName}
+                  className={`${field} bg-ink/5`}
+                />
+              </label>
+            </>
+          ) : (
+            <CustomerPicker
+              id="customerName"
+              name="customerName"
+              label={kind === "investment" ? "Investor name" : kind === "income" ? "Received from" : "Customer name"}
+              required
+              names={names}
+              defaultValue={initial.customerName}
+              onValueChange={(value) => {
+                setCustomerName(value);
+                if (kind !== "receive") return;
+                receiveAmountTouched.current = false;
+                applyReceipt(value, amount, false, txnDate);
+              }}
+            />
+          )}
         </>
       )}
 
@@ -479,16 +558,29 @@ export function EntryForm({
           {state.error}
         </p>
       ) : null}
+      {state.duplicateWarning ? (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <p>{state.duplicateWarning}</p>
+          <button
+            type="button"
+            className="mt-3 rounded-lg bg-amber-900 px-3 py-2 text-sm font-semibold text-white"
+            onClick={() => setForceDuplicate(true)}
+          >
+            Save anyway
+          </button>
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-2 scroll-mb-28">
-        {initial.id ? (
+        {initial.id || cancelHref ? (
           <Link
             href={
-              initial.kind === "investment"
+              cancelHref ??
+              (initial.kind === "investment"
                 ? "/app/investment"
                 : initial.kind === "income"
                   ? "/app/income"
-                  : "/app/ledger"
+                  : "/app/ledger")
             }
             className="rounded-xl border border-line bg-white px-4 py-3.5 text-center text-base font-semibold text-ink"
           >
@@ -499,10 +591,16 @@ export function EntryForm({
           type="submit"
           disabled={pending}
           className={`rounded-xl bg-gold px-4 py-3.5 text-base font-semibold text-ink disabled:opacity-60 ${
-            initial.id ? "" : "col-span-2"
+            initial.id || cancelHref ? "" : "col-span-2"
           }`}
         >
-          {pending ? "Saving…" : initial.id ? "Update record" : "Save record"}
+          {pending
+            ? "Saving…"
+            : initial.id
+              ? "Update record"
+              : receiveFromGiveId
+                ? "Save receipt"
+                : "Save record"}
         </button>
       </div>
     </form>

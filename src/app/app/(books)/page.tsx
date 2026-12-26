@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CollectionReminders } from "@/components/CollectionReminders";
 import { DbConnect } from "@/components/DbConnect";
 import { EntryList } from "@/components/EntryList";
 import { loadOrFail } from "@/lib/db";
@@ -24,6 +25,7 @@ export default async function HomePage() {
 
   return (
       <div className="space-y-5">
+        <CollectionReminders />
         <img
           src="/banner.jpg"
           alt="Sree Murugan Financials, 6/X2/E, Karamadai Nayakkan Thottam, Selakkarichal - 641 658. +91 99522 17477, +91 90032 53515"

@@ -2,6 +2,7 @@ export type Kind =
   | "give"
   | "receive"
   | "expense"
+  | "adjustment"
   | "investment"
   | "income"
   | "weekly"
@@ -107,6 +108,7 @@ export type EntryInput = {
 export type ActionState = {
   error?: string;
   ok?: boolean;
+  duplicateWarning?: string;
 };
 
 export type DbFailure = {

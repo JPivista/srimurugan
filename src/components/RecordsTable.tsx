@@ -8,6 +8,7 @@ const kindLabel = {
   give: "Given",
   receive: "Received",
   expense: "Expense",
+  adjustment: "Correction",
   investment: "Investment",
   income: "Chit",
   weekly: "Weekly",
@@ -19,6 +20,7 @@ const kindClass = {
   give: "bg-maroon/25 text-maroon",
   receive: "bg-emerald-600 text-white",
   expense: "bg-red-800 text-white",
+  adjustment: "bg-violet-800 text-white",
   investment: "bg-sky-800 text-white",
   income: "bg-teal-700 text-white",
   weekly: "bg-gold text-ink",
@@ -30,7 +32,10 @@ type SortKey = "name" | "pending";
 type SortDir = "asc" | "desc";
 
 function entryName(entry: Entry) {
-  return entry.kind === "expense" ? entry.reason || "Expense" : entry.customerName || "";
+  if (entry.kind === "expense" || entry.kind === "adjustment") {
+    return entry.reason || (entry.kind === "adjustment" ? "Bank correction" : "Expense");
+  }
+  return entry.customerName || "";
 }
 
 function pendingOf(entry: Entry, pendingAmounts: Record<number, number>) {
